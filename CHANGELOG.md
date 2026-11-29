@@ -5,14 +5,19 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.3.3] - 2026-11-29
 
 ### Ajouté
-- Prise en charge de l'ancienne régulation Comfile (écran bleu) : consommation totale, heures pleines, heures creuses, durée de fonctionnement et nombre de démarrages (#8)
+- Prise en charge de l'ancienne régulation Comfile (écran bleu) : consommation totale (compatible tableau de bord Énergie), heures pleines, heures creuses, durée de fonctionnement et nombre de démarrages (#8, #17)
 
 ### Corrigé
 - Sur l'ancienne régulation, le nombre de démarrages n'est plus affiché comme COP (#15)
-- Les capteurs par usage et le COP, toujours « Inconnu » sur l'ancienne régulation, ne sont plus créés
+- Les capteurs par usage et le COP, toujours « Inconnu » sur l'ancienne régulation, ne sont plus créés et les entités orphelines sont supprimées
+
+### Tests & CI
+- Tests compatibles avec les versions récentes de Home Assistant (2026.x) ; CI sur Python 3.13 et 3.14 (#18)
+
+Merci à @jvatry pour ces contributions !
 
 ## [2.3] - 2026-02-03
 
