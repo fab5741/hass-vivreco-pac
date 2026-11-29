@@ -1,6 +1,6 @@
 """Tests pour l'ancienne régulation Vivreco (type Comfile, écran bleu) — issue #8."""
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -11,6 +11,7 @@ from custom_components.hass_vivreco_pac.coordinator import (
     parse_legacy_gene,
 )
 from custom_components.hass_vivreco_pac.sensor import (
+    RECENT_ENERGY_SENSOR_KEYS,
     VivrecoConsumptionSensor,
     VivrecoCOPSensor,
     VivrecoLegacyCounterSensor,
@@ -103,6 +104,22 @@ def test_legacy_format_detection(mock_api_responses):
     )
     assert is_legacy_energy_format({}) is False
     assert is_legacy_energy_format(None) is False
+    assert is_legacy_energy_format({"tableValues": None}) is False
+
+
+def test_recent_partial_response_not_legacy():
+    """Réponse récente sans energyValues mais avec timeValues : pas legacy."""
+    partial = {
+        "timeValues": {"total": []},
+        "tableValues": {
+            "gene": [
+                {"total": "2334h"},
+                {"total": 8505.0},
+                {"d": 3.6, "total": None},
+            ]
+        },
+    }
+    assert is_legacy_energy_format(partial) is False
 
 
 def test_parse_legacy_gene():
@@ -113,7 +130,26 @@ def test_parse_legacy_gene():
     assert parsed["energy_hc"]["total"] == 12244
     assert parsed["energy_total"]["total"] == 55902
     assert parsed["energy_total"]["d"] == 7.428
-    assert parsed["starts"]["total"] == 62183.0
+    assert parsed["starts"]["total"] == 62183
+    assert isinstance(parsed["starts"]["total"], int)
+
+
+def test_parse_legacy_gene_partial_total_is_unknown():
+    """Une ligne manquante rend le total inconnu (pas de somme partielle).
+
+    Une somme partielle ferait baisser le compteur total_increasing et serait
+    interprétée comme une remise à zéro par le tableau de bord Énergie.
+    """
+    gene = [
+        {"total": "10h"},
+        {"total": 43658, "d": 4.0},
+        {"total": None, "d": "?"},
+        {"total": 62183.0},
+    ]
+    parsed = parse_legacy_gene(gene)
+    assert parsed["energy_total"]["total"] is None
+    assert parsed["energy_total"]["d"] is None
+    assert parsed["energy_hp"]["total"] == 43658
 
 
 def test_parse_legacy_gene_edge_cases():
@@ -171,7 +207,7 @@ async def test_coordinator_recent_format_unchanged(hass, mock_vivreco_api):
     assert coordinator.data["cop"]["m"] == 3.4
 
 
-async def _setup_sensors(hass, api):
+async def _setup_sensors(hass, api, registry=None):
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": api}
     await coordinator._async_update_data()
@@ -179,8 +215,43 @@ async def _setup_sensors(hass, api):
     entry.entry_id = "test_entry"
     hass.data["hass_vivreco_pac"]["test_entry"] = coordinator
     added = []
-    await async_setup_entry(hass, entry, added.extend)
+    registry = registry or MagicMock()
+    with patch(
+        "custom_components.hass_vivreco_pac.sensor.er.async_get",
+        return_value=registry,
+    ):
+        await async_setup_entry(hass, entry, added.extend)
     return added
+
+
+def _fake_registry(existing_unique_ids):
+    """Registre d'entités mocké contenant les unique_id donnés."""
+    registry = MagicMock()
+    registry.async_get_entity_id.side_effect = lambda domain, platform, uid: (
+        f"sensor.{uid}" if uid in existing_unique_ids else None
+    )
+    return registry
+
+
+@pytest.mark.asyncio
+async def test_legacy_removes_orphan_entities(hass, legacy_api):
+    """Ancienne régulation : les entités par usage et COP sont supprimées."""
+    registry = _fake_registry({"vivreco_cop", "vivreco_ch_wh", "vivreco_t_ext"})
+    await _setup_sensors(hass, legacy_api, registry)
+
+    removed = {call.args[0] for call in registry.async_remove.call_args_list}
+    assert removed == {"sensor.vivreco_cop", "sensor.vivreco_ch_wh"}
+    looked_up = {c.args[2] for c in registry.async_get_entity_id.call_args_list}
+    assert looked_up == {f"vivreco_{key}" for key in RECENT_ENERGY_SENSOR_KEYS}
+
+
+@pytest.mark.asyncio
+async def test_recent_keeps_energy_entities(hass, mock_vivreco_api):
+    """Régulation récente : aucune entité supprimée."""
+    registry = _fake_registry({"vivreco_cop", "vivreco_ch_wh"})
+    await _setup_sensors(hass, mock_vivreco_api, registry)
+
+    registry.async_remove.assert_not_called()
 
 
 @pytest.mark.asyncio

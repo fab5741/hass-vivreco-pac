@@ -47,11 +47,22 @@ def parse_duration_hours(value: Any) -> float | None:
     return round(result, 2)
 
 
+def _is_number(value: Any) -> bool:
+    """Indique si la valeur est un nombre (bool exclu)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _as_int(value: Any) -> int | None:
+    """Convertit un compteur entier renvoyé en flottant (62183.0 -> 62183)."""
+    return int(value) if _is_number(value) else None
+
+
 def is_legacy_energy_format(energy_values: Any) -> bool:
     """Détecte le format d'energy_meters de l'ancienne régulation (Comfile).
 
     L'ancienne régulation (écran bleu) ne renvoie que tableValues.gene,
-    sans energyValues ni timeValues.
+    sans energyValues ni timeValues. Les deux absences sont exigées pour ne
+    pas classer à tort une réponse partielle d'une régulation récente.
 
     Args:
         energy_values: Contenu de values.values de la réponse energy_meters.
@@ -61,9 +72,10 @@ def is_legacy_energy_format(energy_values: Any) -> bool:
     """
     if not isinstance(energy_values, dict):
         return False
-    gene = energy_values.get("tableValues", {}).get("gene")
+    gene = (energy_values.get("tableValues") or {}).get("gene")
     return (
         "energyValues" not in energy_values
+        and "timeValues" not in energy_values
         and isinstance(gene, list)
         and len(gene) >= 2
     )
@@ -96,7 +108,7 @@ def parse_legacy_gene(gene: Any) -> dict[str, dict[str, Any]]:
 
     if len(gene) >= 3:
         energy_rows = [row(i) for i in range(1, len(gene) - 1)]
-        starts = {p: row(len(gene) - 1).get(p) for p in PERIODS}
+        starts = {p: _as_int(row(len(gene) - 1).get(p)) for p in PERIODS}
     else:
         energy_rows = [row(1)]
         starts = {}
@@ -106,10 +118,17 @@ def parse_legacy_gene(gene: Any) -> dict[str, dict[str, Any]]:
         {p: energy_rows[1].get(p) for p in PERIODS} if len(energy_rows) >= 2 else {}
     )
 
+    # Total = somme HP + HC. Si une des lignes n'a pas de valeur pour la période,
+    # le total est inconnu : une somme partielle ferait baisser ce compteur
+    # total_increasing, ce que Home Assistant interpréterait comme une remise à
+    # zéro (consommation fictive comptée au retour de la valeur).
     energy_total = {}
     for p in PERIODS:
-        values = [r.get(p) for r in energy_rows if isinstance(r.get(p), (int, float))]
-        energy_total[p] = round(sum(values), 3) if values else None
+        values = [r.get(p) for r in energy_rows]
+        if all(_is_number(v) for v in values):
+            energy_total[p] = round(sum(values), 3)
+        else:
+            energy_total[p] = None
 
     return {
         "duration": duration,
@@ -181,8 +200,8 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
         # Durées de fonctionnement (en heures)
         self.data["time_values"] = energy_values.get("timeValues", {}).get("total", [])
 
-        table_values = energy_values.get("tableValues", {})
-        gene_data = table_values.get("gene", [])
+        table_values = energy_values.get("tableValues") or {}
+        gene_data = table_values.get("gene") or []
 
         # Ancienne régulation (type Comfile, écran bleu) : l'API ne renvoie que
         # tableValues.gene, sans energyValues ni timeValues, et sans COP.

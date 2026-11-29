@@ -11,12 +11,26 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, SENSORS
 from .coordinator import VivrecoDataUpdateCoordinator
 from .entity import VivrecoBaseEntity
 
 _LOGGER = logging.getLogger(__name__)
+
+# Capteurs de la régulation récente, jamais alimentés sur l'ancienne régulation
+RECENT_ENERGY_SENSOR_KEYS = (
+    "ch_wh",
+    "ecs_wh",
+    "raf_wh",
+    "other_wh",
+    "ch_duration",
+    "ecs_duration",
+    "raf_duration",
+    "other_duration",
+    "cop",
+)
 
 
 async def async_setup_entry(
@@ -54,6 +68,7 @@ async def async_setup_entry(
         # Ancienne régulation (Comfile) : pas de détail par usage ni de COP,
         # seulement des compteurs globaux (durée, conso HP/HC, démarrages).
         sensors.extend(_legacy_sensors(coordinator))
+        _remove_recent_energy_entities(hass)
     else:
         sensors.extend(_energy_sensors(coordinator, config))
 
@@ -67,6 +82,26 @@ async def async_setup_entry(
     sensors.append(VivrecoConnectionRateSensor(coordinator))
 
     async_add_entities(sensors)
+
+
+def _remove_recent_energy_entities(hass: HomeAssistant) -> None:
+    """Supprime les entités par usage et COP restées orphelines.
+
+    Sur l'ancienne régulation, ces capteurs n'ont jamais eu de valeur valable
+    (toujours « Inconnu », ou nombre de démarrages affiché comme COP). Ils
+    resteraient « Indisponible » après la mise à jour.
+
+    Args:
+        hass: Instance Home Assistant.
+    """
+    registry = er.async_get(hass)
+    for key in RECENT_ENERGY_SENSOR_KEYS:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"vivreco_{key}")
+        if entity_id:
+            _LOGGER.info(
+                "Ancienne régulation détectée : suppression de l'entité %s", entity_id
+            )
+            registry.async_remove(entity_id)
 
 
 def _legacy_sensors(coordinator: VivrecoDataUpdateCoordinator) -> list[SensorEntity]:
