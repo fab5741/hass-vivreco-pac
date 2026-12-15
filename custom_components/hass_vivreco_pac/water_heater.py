@@ -48,6 +48,8 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         | WaterHeaterEntityFeature.ON_OFF
         | WaterHeaterEntityFeature.OPERATION_MODE
     )
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    # Anciens noms, lus par Home Assistant avant 2026.11
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_operation_list = MODE_AMBIANCE_ECS
 
@@ -70,9 +72,11 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         )
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         """Retourne la température actuelle du ballon ECS (valeur `t_ecs`)."""
         return self.coordinator.data.get("values", {}).get("t_ecs")
+
+    current_temperature = native_current_temperature
 
     @property
     def current_operation(self) -> str:
@@ -86,11 +90,13 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         return STATE_IDLE  # ECS activée mais pas en chauffe
 
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         """Retourne la consigne ECS en fonction du mode actuel."""
         mode = self.current_operation
         key = ECS_SETPOINTS.get(mode, ECS_SETPOINTS["normal"])["key"]
         return self.coordinator.data.get("settings", {}).get(key)
+
+    target_temperature = native_target_temperature
 
     async def async_set_temperature(self, **kwargs):
         """Définit une nouvelle consigne ECS pour le mode actif."""

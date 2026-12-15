@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DOMAIN
+from .const import DOMAIN, HEATPUMP_STATUS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -139,6 +139,24 @@ def parse_legacy_gene(gene: Any) -> dict[str, dict[str, Any]]:
     }
 
 
+def parse_heatpump_status(heatpump_data: Any) -> str | None:
+    """Traduit data.status de l'endpoint heatpump en option du capteur.
+
+    L'API renvoie le code sous forme de chaîne ("3").
+
+    Returns:
+        Option du capteur de statut, ou None si le code est absent ou inconnu.
+    """
+    if not isinstance(heatpump_data, dict):
+        return None
+    raw = (heatpump_data.get("data") or {}).get("status")
+    try:
+        code = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return HEATPUMP_STATUS.get(code)
+
+
 class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
     """Gère la récupération et la mise à jour des données depuis l'API."""
 
@@ -163,6 +181,7 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             "settings": {},
             "config": {},
             "usage": {},
+            "status": None,
         }
 
     @property
@@ -187,6 +206,7 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
         usage_data = await self.api.get_usage_data()
         energy_data = await self.api.get_energy_data()
         settings_data = await self.api.get_settings_data()
+        heatpump_data = await self.api.get_heatpump_data()
 
         if chart_data and "elements" in chart_data:
             self.data = chart_data["elements"]
@@ -240,6 +260,8 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             }
 
             self.data["usage"]["rate"] = usage_data.get("rate", 0)
+
+        self.data["status"] = parse_heatpump_status(heatpump_data)
 
         if settings_data and "values" in settings_data:
             settings = settings_data["values"]["values"]

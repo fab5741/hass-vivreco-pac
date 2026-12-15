@@ -121,6 +121,7 @@ def mock_api_responses():
             ],
             "rate": 99.79,
         },
+        "heatpump": {"data": {"status": "1"}},
     }
 
 
@@ -152,4 +153,5 @@ def mock_vivreco_api(mock_api_responses):
     api.get_usage_data = AsyncMock(return_value=mock_api_responses["usage"])
     api.get_energy_data = AsyncMock(return_value=mock_api_responses["energy"])
     api.get_settings_data = AsyncMock(return_value=mock_api_responses["settings"])
+    api.get_heatpump_data = AsyncMock(return_value=mock_api_responses["heatpump"])
     return api

@@ -1,0 +1,15 @@
+{
+  "entity": {
+    "sensor": {
+      "status": {
+        "default": "mdi:heat-pump",
+        "state": {
+          "disconnected": "mdi:lan-disconnect",
+          "connected": "mdi:check-network-outline",
+          "non_blocking_alarm": "mdi:alert-outline",
+          "blocking_alarm": "mdi:alert-octagon"
+        }
+      }
+    }
+  }
+}

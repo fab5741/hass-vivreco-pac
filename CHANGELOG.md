@@ -5,6 +5,18 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.3.4] - 2026-12-15
+
+### Ajouté
+- Capteur de diagnostic « Statut » (connecté, déconnecté, alarme non-bloquante, alarme bloquante) avec icônes par état, alimenté par l'endpoint `/sveith/heatpump/{hp_id}`
+- Capteurs binaires de diagnostic « Connexion » et « Alarme »
+
+### Modifié
+- Les entités passent en « Indisponible » quand la PAC est déconnectée du cloud Vivreco, au lieu d'afficher des valeurs périmées (sauf les entités de diagnostic de connexion)
+
+### Corrigé
+- Avertissements de dépréciation de Home Assistant 2026.11+ sur le climate et le chauffe-eau (`_attr_temperature_unit`, `current_temperature`, `target_temperature`, fin de support en 2027.11) : passage aux propriétés `native_*`, les anciens noms restant disponibles pour les versions antérieures de Home Assistant
+
 ## [2.3.3] - 2026-11-29
 
 ### Ajouté

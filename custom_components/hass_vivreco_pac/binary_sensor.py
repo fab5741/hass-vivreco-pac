@@ -2,9 +2,13 @@
 
 import logging
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN, MODE, MODE_ICON_MAPPING
 from .entity import VivrecoBaseEntity
@@ -55,6 +59,9 @@ async def async_setup_entry(
                 continue
 
             entities.append(VivrecoModeSensor(coordinator, sensor_key, entity_name))
+
+    entities.append(VivrecoConnectivitySensor(coordinator))
+    entities.append(VivrecoAlarmSensor(coordinator))
 
     async_add_entities(entities)
 
@@ -116,3 +123,40 @@ class VivrecoCompSensor(VivrecoBaseEntity, BinarySensorEntity):
     def icon(self):
         """Icone."""
         return "mdi:engine-outline"
+
+
+class VivrecoConnectivitySensor(VivrecoBaseEntity, BinarySensorEntity):
+    """Connexion de la PAC au cloud Vivreco."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "connectivity"
+    _attr_unique_id = "vivreco_connectivity"
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _available_when_disconnected = True
+
+    @property
+    def is_on(self) -> bool | None:
+        """Retourne True si la PAC est connectée."""
+        status = self.coordinator.data.get("status")
+        if status is None:
+            return None
+        return status != "disconnected"
+
+
+class VivrecoAlarmSensor(VivrecoBaseEntity, BinarySensorEntity):
+    """Alarme en cours sur la PAC, bloquante ou non."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "alarm"
+    _attr_unique_id = "vivreco_alarm"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def is_on(self) -> bool | None:
+        """Retourne True si une alarme est active."""
+        status = self.coordinator.data.get("status")
+        if status is None:
+            return None
+        return status in ("non_blocking_alarm", "blocking_alarm")

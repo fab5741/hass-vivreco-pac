@@ -63,7 +63,7 @@ class VivrecoModeZoneSelect(VivrecoBaseEntity, SelectEntity):
     def available(self) -> bool:
         """Le select n'est disponible que si le mode_raf est désactivé."""
         settings = self.coordinator.data.get("settings", {})
-        return not settings.get("auth_p/etat_glob/aut_raf", False)
+        return super().available and not settings.get("auth_p/etat_glob/aut_raf", False)
 
     @property
     def options(self) -> list[str]:

@@ -26,6 +26,15 @@ API_SETTINGS_URL_TEMPLATE = (
     f"{API_BASE_URL}/commands/{{hp_id}}/values/customer_settings"
 )
 API_SETTINGS_COMMAND = f"{API_BASE_URL}/commands/{{hp_id}}/command"
+API_HEATPUMP_URL_TEMPLATE = f"{API_BASE_URL}/sveith/heatpump/{{hp_id}}"
+
+# Codes de data.status renvoyés par l'endpoint heatpump
+HEATPUMP_STATUS = {
+    0: "disconnected",
+    1: "connected",
+    2: "non_blocking_alarm",
+    3: "blocking_alarm",
+}
 
 # Mode de fonctionnement de la PAC
 MODE = {

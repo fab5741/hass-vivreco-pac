@@ -4,7 +4,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from custom_components.hass_vivreco_pac.coordinator import VivrecoDataUpdateCoordinator
+from custom_components.hass_vivreco_pac.coordinator import (
+    VivrecoDataUpdateCoordinator,
+    parse_heatpump_status,
+)
 
 
 @pytest.fixture
@@ -24,6 +27,7 @@ def mock_api_for_coordinator(mock_api_responses):
     mock_api.get_usage_data = AsyncMock(return_value=mock_api_responses["usage"])
     mock_api.get_energy_data = AsyncMock(return_value=mock_api_responses["energy"])
     mock_api.get_settings_data = AsyncMock(return_value=mock_api_responses["settings"])
+    mock_api.get_heatpump_data = AsyncMock(return_value=mock_api_responses["heatpump"])
 
     return mock_api
 
@@ -127,6 +131,7 @@ async def test_coordinator_handles_api_errors_gracefully(
     mock_api_for_coordinator.get_usage_data.return_value = {}  # Ajouté
     mock_api_for_coordinator.get_energy_data.return_value = {}
     mock_api_for_coordinator.get_settings_data.return_value = {}
+    mock_api_for_coordinator.get_heatpump_data.return_value = {}
 
     hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
 
@@ -137,3 +142,23 @@ async def test_coordinator_handles_api_errors_gracefully(
     assert coordinator.data["cop"] == {}
     assert coordinator.data["usage"] == {}
     assert coordinator.data["humidity"] is None
+    assert coordinator.data["status"] is None
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"data": {"status": "0"}}, "disconnected"),
+        ({"data": {"status": "1"}}, "connected"),
+        ({"data": {"status": 2}}, "non_blocking_alarm"),
+        ({"data": {"status": "3"}}, "blocking_alarm"),
+        ({"data": {"status": "9"}}, None),
+        ({"data": {"status": "abc"}}, None),
+        ({"data": None}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_parse_heatpump_status(payload, expected):
+    """Test de la traduction du code data.status de l'endpoint heatpump."""
+    assert parse_heatpump_status(payload) == expected
