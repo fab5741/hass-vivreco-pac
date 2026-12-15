@@ -13,13 +13,14 @@ Intégration Home Assistant pour les pompes à chaleur Vivreco. Cette intégrati
 L'intégration suit l'architecture standard Home Assistant avec un pattern coordinator :
 
 - **api.py** : Client API (`VivrecoApiClient`) gérant l'authentification Basic Auth et les appels REST vers l'API Vivreco
-- **coordinator.py** : `VivrecoDataUpdateCoordinator` centralise la récupération des données (chart, energy, settings) avec rafraîchissement périodique
+- **coordinator.py** : `VivrecoDataUpdateCoordinator` centralise la récupération des données (chart, usage, energy, settings, heatpump) avec rafraîchissement périodique. Les fonctions pures de parsing (`parse_legacy_gene`, `parse_heatpump_status`, …) sont au niveau module pour être testables
+- **entity.py** : `VivrecoBaseEntity` fournit `device_info` et la gestion de `available` (voir plus bas)
 - **Entités platformes** : Chaque plateforme (climate, sensor, binary_sensor, switch, number, select, water_heater) hérite de `VivrecoBaseEntity`
 
 ### Flux de données
 
 1. **Authentification** : Login avec Basic Auth → récupération token Bearer → récupération hp_id
-2. **Coordinateur** : Appels périodiques vers 3 endpoints (chart, energy, settings) fusionnés dans `coordinator.data`
+2. **Coordinateur** : Appels périodiques vers les endpoints chart (dashboard + since1h), usage, energy, settings et heatpump, fusionnés dans `coordinator.data` (clés `values`, `energy`, `cop`, `usage`, `humidity`, `settings`, `config`, `legacy`, `legacy_energy`, `status`)
 3. **Entités** : Lisent `coordinator.data` et envoient des commandes via `coordinator.api.send_command()`
 
 ### Points clés
@@ -27,6 +28,9 @@ L'intégration suit l'architecture standard Home Assistant avec un pattern coord
 - Les fonctionnalités disponibles sont détectées dynamiquement dans `coordinator.data["config"]` en vérifiant la présence des clés dans settings (ch, raf, ecs, app_elec)
 - Les entités ne sont créées que si la fonctionnalité est supportée par la PAC
 - La version des settings est automatiquement récupérée et incluse dans les commandes pour éviter les conflits
+- **Statut / disponibilité** : `coordinator.data["status"]` vaut `disconnected`, `connected`, `non_blocking_alarm`, `blocking_alarm` (mapping `HEATPUMP_STATUS` depuis le code `data.status`, renvoyé en chaîne par l'API) ou `None`. Quand il vaut `disconnected`, toutes les entités deviennent indisponibles, sauf celles qui définissent `_available_when_disconnected = True` (statut, connexion, taux de connexion). Une entité qui surcharge `available` doit appeler `super().available`
+- **Ancienne régulation Comfile (écran bleu)** : détectée via `is_legacy_energy_format()` (seul `tableValues.gene` est renvoyé) → `coordinator.data["legacy"] = True`, capteurs dédiés et suppression des entités orphelines (usage, COP)
+- **Compatibilité HA** : climate et water_heater implémentent `native_current_temperature` / `native_target_temperature` / `_attr_native_temperature_unit` (HA 2026.11+) et gardent des alias vers les anciens noms pour les versions antérieures
 
 ## Commandes de développement
 
@@ -39,6 +43,14 @@ L'intégration suit l'architecture standard Home Assistant avec un pattern coord
 # Validation hassfest (GitHub Action)
 # Voir .github/workflows/hassfest.yaml
 ```
+
+### Tests
+
+```bash
+venv/bin/python -m pytest -q
+```
+
+Les mocks d'API sont dans `tests/conftest.py`, `tests/test_coordinator.py` et `tests/test_legacy.py` : toute nouvelle méthode appelée par le coordinateur doit y être ajoutée (sinon `MagicMock can't be used in 'await' expression`).
 
 ### Test manuel
 
@@ -56,8 +68,11 @@ cp -r custom_components/hass_vivreco_pac /path/to/homeassistant/custom_component
 - **Login** : `POST /api/v1/herja/login` (Basic Auth)
 - **User info** : `GET /api/v1/herja/user/me` (récupère hp_id)
 - **Chart data** : `GET /api/v1/charts/{hp_id}/dashboard` (températures, états)
+- **Chart since1h** : `GET /api/v1/charts/{hp_id}/data/since1h` (humidité)
+- **Usage** : `GET /api/v1/charts/{hp_id}/usage` (répartition d'usage, taux de connexion)
 - **Energy data** : `GET /api/v1/commands/{hp_id}/values/energy_meters` (consommation)
 - **Settings** : `GET /api/v1/commands/{hp_id}/values/customer_settings` (configuration, version)
+- **Heatpump** : `GET /api/v1/sveith/heatpump/{hp_id}` (statut connexion/alarmes dans `data.status`)
 - **Command** : `POST /api/v1/commands/{hp_id}/command` (envoi de commandes)
 
 ### Format des commandes
@@ -81,6 +96,7 @@ cp -r custom_components/hass_vivreco_pac /path/to/homeassistant/custom_component
 - **ECS_SETPOINTS** : Consignes pour l'eau chaude sanitaire
 - **MODE_AMBIANCE_ZONE_PRINCIPALE** : Presets disponibles pour le chauffage
 - **MODE_AMBIANCE_ECS** : Presets disponibles pour l'ECS
+- **HEATPUMP_STATUS** : Codes de statut de l'endpoint heatpump → options du capteur de statut
 
 ## Traductions
 
@@ -90,12 +106,14 @@ Les fichiers de traduction se trouvent dans `custom_components/hass_vivreco_pac/
 
 Utiliser `translation_key` dans les entités pour référencer les traductions.
 
+Les icônes par état sont déclarées dans `icons.json` (par `translation_key`), à préférer à une propriété `icon` dans le code.
+
 ## Platformes disponibles
 
 1. **climate** : Contrôle chauffage/rafraîchissement avec presets
 2. **water_heater** : Contrôle du ballon d'eau chaude
-3. **sensor** : Températures (t_ext, t_int, t_ecs, consignes)
-4. **binary_sensor** : États on/off (compresseur, modes actifs)
+3. **sensor** : Températures (t_ext, t_int, t_ecs, consignes), énergie, COP, usage, humidité, taux de connexion, statut (diagnostic)
+4. **binary_sensor** : États on/off (compresseur, modes actifs) + diagnostic connexion et alarme
 5. **switch** : Activation/désactivation des modes (ch, raf, ecs, app_elec)
 6. **number** : Réglage des consignes de température
 7. **select** : Sélection des presets (ambiance zone principale, mode ECS)

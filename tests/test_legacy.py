@@ -178,6 +178,7 @@ def legacy_api(mock_api_responses):
     api.get_usage_data = AsyncMock(return_value={})
     api.get_energy_data = AsyncMock(return_value=LEGACY_ENERGY)
     api.get_settings_data = AsyncMock(return_value=mock_api_responses["settings"])
+    api.get_heatpump_data = AsyncMock(return_value=mock_api_responses["heatpump"])
     return api
 
 

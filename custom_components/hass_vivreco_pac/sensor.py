@@ -12,8 +12,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity import EntityCategory
 
-from .const import DOMAIN, SENSORS
+from .const import DOMAIN, HEATPUMP_STATUS, SENSORS
 from .coordinator import VivrecoDataUpdateCoordinator
 from .entity import VivrecoBaseEntity
 
@@ -80,6 +81,9 @@ async def async_setup_entry(
 
     # Taux de connexion
     sensors.append(VivrecoConnectionRateSensor(coordinator))
+
+    # Statut (connexion / alarmes)
+    sensors.append(VivrecoStatusSensor(coordinator))
 
     async_add_entities(sensors)
 
@@ -439,6 +443,7 @@ class VivrecoConnectionRateSensor(VivrecoBaseEntity, SensorEntity):
 
         super().__init__(coordinator)
         self.coordinator = coordinator
+        self._available_when_disconnected = True
         self._attr_has_entity_name = True
         self._attr_translation_key = "connection_rate"
         self._attr_unique_id = "vivreco_connection_rate"
@@ -452,6 +457,23 @@ class VivrecoConnectionRateSensor(VivrecoBaseEntity, SensorEntity):
         """Retourne le taux de connexion actuel."""
         usage_data = self.coordinator.data.get("usage", {})
         return usage_data.get("rate")
+
+
+class VivrecoStatusSensor(VivrecoBaseEntity, SensorEntity):
+    """Statut de la PAC : connexion et alarmes."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "status"
+    _attr_unique_id = "vivreco_status"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _available_when_disconnected = True
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(HEATPUMP_STATUS.values())
+
+    @property
+    def native_value(self) -> str | None:
+        """Retourne le statut actuel."""
+        return self.coordinator.data.get("status")
 
 
 LEGACY_PERIOD_ATTRIBUTES = {

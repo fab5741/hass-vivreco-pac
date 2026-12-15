@@ -10,6 +10,7 @@ from .const import (
     API_CHART_DATA_TEMPLATE,
     API_CHART_URL_TEMPLATE,
     API_ENERGY_URL_TEMPLATE,
+    API_HEATPUMP_URL_TEMPLATE,
     API_LOGIN_URL,
     API_SETTINGS_COMMAND,
     API_SETTINGS_URL_TEMPLATE,
@@ -96,6 +97,14 @@ class VivrecoApiClient:
         api_data = await self._get_json(url)
 
         _LOGGER.debug("Données API énergie récupérées: %s", api_data)
+        return api_data
+
+    async def get_heatpump_data(self) -> dict:
+        """Récupère les informations générales de la PAC (statut, type, version)."""
+        url = API_HEATPUMP_URL_TEMPLATE.format(hp_id=self.hp_id)
+        api_data = await self._get_json(url)
+
+        _LOGGER.debug("Données API heatpump récupérées: %s", api_data)
         return api_data
 
     async def get_settings_data(self) -> dict:

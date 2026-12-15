@@ -9,11 +9,25 @@ from .const import MODE_EMOJI
 class VivrecoBaseEntity(CoordinatorEntity):
     """Classe de base pour toutes les entités Vivreco PAC."""
 
+    # Les entités de diagnostic de connexion restent lisibles quand la PAC
+    # est déconnectée du cloud ; les autres afficheraient des valeurs périmées.
+    _available_when_disconnected = False
+
     def __init__(self, coordinator) -> None:
         """Base Vivreco entity."""
 
         super().__init__(coordinator)
         self.coordinator = coordinator
+
+    @property
+    def available(self) -> bool:
+        """Indisponible si la PAC est déconnectée du cloud Vivreco."""
+        if not super().available:
+            return False
+        return (
+            self._available_when_disconnected
+            or self.coordinator.data.get("status") != "disconnected"
+        )
 
     @property
     def device_info(self) -> DeviceInfo:

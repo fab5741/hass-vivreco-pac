@@ -33,13 +33,27 @@
             }
         },
         "number": {
-            "ecs_consigne_hg": { "name": "DHW Consigne Hors-gel" },
-            "ecs_consigne_normal": { "name": "DHW Consigne Normal" },
-            "ecs_consigne_reduit": { "name": "DHW Consigne Réduit" },
-            "chauffage_consigne_confort": { "name": "Heating Comfort Setpoint" },
-            "chauffage_consigne_hg": { "name": "Heating Frost Protection Setpoint" },
-            "chauffage_consigne_normal": { "name": "Heating Normal Setpoint" },
-            "chauffage_consigne_reduit": { "name": "Heating Reduced Setpoint" }
+            "ecs_consigne_hg": {
+                "name": "DHW Consigne Hors-gel"
+            },
+            "ecs_consigne_normal": {
+                "name": "DHW Consigne Normal"
+            },
+            "ecs_consigne_reduit": {
+                "name": "DHW Consigne Réduit"
+            },
+            "chauffage_consigne_confort": {
+                "name": "Heating Comfort Setpoint"
+            },
+            "chauffage_consigne_hg": {
+                "name": "Heating Frost Protection Setpoint"
+            },
+            "chauffage_consigne_normal": {
+                "name": "Heating Normal Setpoint"
+            },
+            "chauffage_consigne_reduit": {
+                "name": "Heating Reduced Setpoint"
+            }
         },
         "select": {
             "mode_zone_principale": {
@@ -110,6 +124,20 @@
                 "state": {
                     "on": "Running",
                     "off": "Inactive"
+                }
+            },
+            "connectivity": {
+                "name": "Connectivity",
+                "state": {
+                    "on": "Connected",
+                    "off": "Disconnected"
+                }
+            },
+            "alarm": {
+                "name": "Alarm",
+                "state": {
+                    "on": "Alarm",
+                    "off": "OK"
                 }
             }
         },
@@ -188,6 +216,15 @@
                     "raf": "Cooling",
                     "ecs": "DHW",
                     "arret": "Stopped"
+                }
+            },
+            "status": {
+                "name": "Status",
+                "state": {
+                    "disconnected": "Disconnected",
+                    "connected": "Connected",
+                    "non_blocking_alarm": "Non-blocking alarm",
+                    "blocking_alarm": "Blocking alarm"
                 }
             }
         }

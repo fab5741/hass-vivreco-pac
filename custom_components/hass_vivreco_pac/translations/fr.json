@@ -33,13 +33,27 @@
             }
         },
         "number": {
-            "ecs_consigne_hg": { "name": "ECS Consigne Hors-gel" },
-            "ecs_consigne_normal": { "name": "ECS Consigne Normal" },
-            "ecs_consigne_reduit": { "name": "ECS Consigne Réduit" },
-            "chauffage_consigne_confort": { "name": "Chauffage Consigne Confort" },
-            "chauffage_consigne_hg": { "name": "Chauffage Consigne Hors-gel" },
-            "chauffage_consigne_normal": { "name": "Chauffage Consigne Normal" },
-            "chauffage_consigne_reduit": { "name": "Chauffage Consigne Réduit" }
+            "ecs_consigne_hg": {
+                "name": "ECS Consigne Hors-gel"
+            },
+            "ecs_consigne_normal": {
+                "name": "ECS Consigne Normal"
+            },
+            "ecs_consigne_reduit": {
+                "name": "ECS Consigne Réduit"
+            },
+            "chauffage_consigne_confort": {
+                "name": "Chauffage Consigne Confort"
+            },
+            "chauffage_consigne_hg": {
+                "name": "Chauffage Consigne Hors-gel"
+            },
+            "chauffage_consigne_normal": {
+                "name": "Chauffage Consigne Normal"
+            },
+            "chauffage_consigne_reduit": {
+                "name": "Chauffage Consigne Réduit"
+            }
         },
         "select": {
             "mode_zone_principale": {
@@ -110,6 +124,20 @@
                 "state": {
                     "on": "En fonctionnement",
                     "off": "Inactif"
+                }
+            },
+            "connectivity": {
+                "name": "Connexion",
+                "state": {
+                    "on": "Connecté",
+                    "off": "Déconnecté"
+                }
+            },
+            "alarm": {
+                "name": "Alarme",
+                "state": {
+                    "on": "En alarme",
+                    "off": "OK"
                 }
             }
         },
@@ -188,6 +216,15 @@
                     "raf": "Rafraîchissement",
                     "ecs": "ECS",
                     "arret": "Arrêt"
+                }
+            },
+            "status": {
+                "name": "Statut",
+                "state": {
+                    "disconnected": "Déconnecté",
+                    "connected": "Connecté",
+                    "non_blocking_alarm": "Alarme non-bloquante",
+                    "blocking_alarm": "Alarme bloquante"
                 }
             }
         },

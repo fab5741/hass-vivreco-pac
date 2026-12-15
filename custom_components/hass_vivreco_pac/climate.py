@@ -40,6 +40,8 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "climatisation"
     _attr_unique_id = "vivreco_climate"
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    # Anciens noms, lus par Home Assistant avant 2026.11
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     # Modes supportés
@@ -59,18 +61,22 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
     # ---------- Températures ----------
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         """Retourne la température ambiante mesurée."""
         return self.coordinator.data["values"].get("t_int")
 
+    current_temperature = native_current_temperature
+
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         """Retourne la consigne correspondant au preset actif."""
         preset = self.preset_mode
         key = CHAUFFAGE_SETPOINTS.get(preset, {}).get("key")
         if key:
             return self.coordinator.data["settings"].get(key)
         return None
+
+    target_temperature = native_target_temperature
 
     @property
     def min_temp(self):
