@@ -36,11 +36,14 @@ Les valeurs par période (jour, semaine, mois, année) sont disponibles en attri
 - ⚙️ Entité **Climate** pour chauffage/rafraîchissement
 - 🚿 Entité **Water Heater** pour ballon ECS
 - 🔘 **Switches** pour activer/désactiver modes (ch, raf, ecs, appoint électrique)
+- 🔌 **Sources d'énergie** : choisir, pour le chauffage et pour l'ECS, la PAC et/ou l'appoint électrique (les deux peuvent être actifs, comme sur Vivreco WebControl)
 - 🎚️ **Numbers** pour régler les consignes de température
 - 📋 **Selects** pour choisir les modes (ambiance, ECS)
 
 ### États
 - 🔄 État du compresseur
+- 🔥 Marche des résistances électriques (chauffage et ECS)
+- 🔌 Sources d'énergie actives (PAC, appoint électrique)
 - 📊 Mode de fonctionnement actif
 - ⚠️ Binary sensors pour états on/off
 
@@ -129,6 +132,16 @@ cards:
       - entity: select.vivreco_pac_mode_zone_principale
 
   - type: entities
+    title: Sources d'énergie
+    entities:
+      - entity: switch.vivreco_pac_source_chauffage_pac
+      - entity: switch.vivreco_pac_source_chauffage_appoint_electrique
+      - entity: switch.vivreco_pac_source_ecs_pac
+      - entity: switch.vivreco_pac_source_ecs_appoint_electrique
+      - entity: binary_sensor.vivreco_pac_marche_resistance_chauffage
+      - entity: binary_sensor.vivreco_pac_marche_resistance_ecs
+
+  - type: entities
     title: Performance
     entities:
       - entity: sensor.vivreco_pac_cop_coefficient_de_performance
@@ -141,8 +154,8 @@ cards:
 Ce projet utilise des outils modernes pour garantir la qualité du code :
 
 ### Qualité et tests ✅
-- **26 tests unitaires** avec pytest (API, Coordinateur, Config Flow)
-- **GitHub Actions** pour CI/CD (tests automatiques sur Python 3.11 & 3.12)
+- **66 tests unitaires** avec pytest (API, Coordinateur, Config Flow, ancienne régulation, résistances et sources d'énergie)
+- **GitHub Actions** pour CI/CD (tests automatiques sur Python 3.13 & 3.14)
 - **Pre-commit hooks** pour validation automatique du code
 - **Linting** avec Ruff, Black, et isort
 - **Type hints** complets pour une meilleure maintenabilité

@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, MODE, MODE_ICON_MAPPING
+from .const import DOMAIN, MODE, MODE_ICON_MAPPING, SOURCE
 from .entity import VivrecoBaseEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +36,13 @@ async def async_setup_entry(
 
         if supported:
             switches.append(VivrecoSwitch(coordinator, key, name))
+
+    settings = coordinator.data.get("settings", {})
+    switches.extend(
+        VivrecoSwitch(coordinator, key, name)
+        for key, name in SOURCE.items()
+        if key in settings
+    )
 
     async_add_entities(switches)
 

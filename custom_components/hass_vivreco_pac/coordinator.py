@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DOMAIN, HEATPUMP_STATUS
+from .const import DOMAIN, HEATPUMP_STATUS, RESISTANCE_KEYS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -178,6 +178,7 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             "legacy": False,
             "legacy_energy": {},
             "humidity": {},
+            "resistances": {},
             "settings": {},
             "config": {},
             "usage": {},
@@ -251,6 +252,13 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             hyg_values = chart_data_since1h["values"]["hyg"]
             if hyg_values:
                 self.data["humidity"] = hyg_values[-1]
+
+        since1h_values = (chart_data_since1h or {}).get("values", {})
+        self.data["resistances"] = {
+            key: bool(series[-1])
+            for key in RESISTANCE_KEYS
+            if (series := since1h_values.get(key))
+        }
 
         # Usage data
         if usage_data and "usage" in usage_data:

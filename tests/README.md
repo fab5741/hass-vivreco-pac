@@ -25,6 +25,9 @@ pytest tests/test_coordinator.py
 
 # Tests du config flow
 pytest tests/test_config_flow.py
+
+# Tests des résistances et des sources d'énergie
+pytest tests/test_resistances_sources.py
 ```
 
 ### Avec couverture
@@ -43,6 +46,8 @@ pytest -v
 - `test_api.py` : Tests du client API (login, fetch_hp_id, get_data, send_command)
 - `test_coordinator.py` : Tests du coordinateur (update_data, parsing, config detection)
 - `test_config_flow.py` : Tests du flux de configuration et d'options
+- `test_legacy.py` : Tests de l'ancienne régulation Comfile (écran bleu)
+- `test_resistances_sources.py` : Tests des résistances électriques (since1h) et des sources d'énergie (settings : switches, binary sensors, commandes)
 
 ## Coverage
 
@@ -50,4 +55,5 @@ Les tests couvrent :
 - ✅ Client API (login, erreurs réseau, 401, commandes)
 - ✅ Coordinateur (parsing des données, détection config, gestion erreurs)
 - ✅ Config flow (validation credentials, options flow)
+- ✅ Résistances électriques et sources d'énergie (entités, états, commandes)
 - ✅ Gestion des erreurs et cas limites

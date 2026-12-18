@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DOMAIN, MODE, MODE_ICON_MAPPING
+from .const import DOMAIN, MODE, MODE_ICON_MAPPING, RESISTANCE_KEYS, SOURCE
 from .entity import VivrecoBaseEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,6 +40,12 @@ async def async_setup_entry(
             )
         )
 
+    entities.extend(
+        VivrecoResistanceSensor(coordinator, key)
+        for key in RESISTANCE_KEYS
+        if key in coordinator.data.get("resistances", {})
+    )
+
     # Ajouter les modes
     if "settings" in coordinator.data:
         for sensor_key, entity_name in MODE.items():
@@ -59,6 +65,12 @@ async def async_setup_entry(
                 continue
 
             entities.append(VivrecoModeSensor(coordinator, sensor_key, entity_name))
+
+    entities.extend(
+        VivrecoModeSensor(coordinator, key, name)
+        for key, name in SOURCE.items()
+        if key in coordinator.data["settings"]
+    )
 
     entities.append(VivrecoConnectivitySensor(coordinator))
     entities.append(VivrecoAlarmSensor(coordinator))
@@ -123,6 +135,25 @@ class VivrecoCompSensor(VivrecoBaseEntity, BinarySensorEntity):
     def icon(self):
         """Icone."""
         return "mdi:engine-outline"
+
+
+class VivrecoResistanceSensor(VivrecoBaseEntity, BinarySensorEntity):
+    """Résistance électrique d'appoint (chauffage ou ECS)."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    def __init__(self, coordinator, sensor_key) -> None:
+        """Initialisation du capteur binaire."""
+        super().__init__(coordinator)
+        self._sensor_key = sensor_key
+        self._attr_translation_key = sensor_key
+        self._attr_unique_id = f"vivreco_{sensor_key}"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Retourne True si la résistance est en marche."""
+        return self.coordinator.data.get("resistances", {}).get(self._sensor_key)
 
 
 class VivrecoConnectivitySensor(VivrecoBaseEntity, BinarySensorEntity):

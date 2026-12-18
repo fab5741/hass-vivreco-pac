@@ -88,6 +88,18 @@
             },
             "mode_appoint_elec": {
                 "name": "Mode appoint électrique"
+            },
+            "source_bt_pac": {
+                "name": "Source chauffage : PAC"
+            },
+            "source_bt_res": {
+                "name": "Source chauffage : appoint électrique"
+            },
+            "source_ecs_pac": {
+                "name": "Source ECS : PAC"
+            },
+            "source_ecs_res": {
+                "name": "Source ECS : appoint électrique"
             }
         },
         "binary_sensor": {
@@ -124,6 +136,48 @@
                 "state": {
                     "on": "En fonctionnement",
                     "off": "Inactif"
+                }
+            },
+            "source_bt_pac": {
+                "name": "Source chauffage : PAC",
+                "state": {
+                    "on": "Activé",
+                    "off": "Désactivé"
+                }
+            },
+            "source_bt_res": {
+                "name": "Source chauffage : appoint électrique",
+                "state": {
+                    "on": "Activé",
+                    "off": "Désactivé"
+                }
+            },
+            "source_ecs_pac": {
+                "name": "Source ECS : PAC",
+                "state": {
+                    "on": "Activé",
+                    "off": "Désactivé"
+                }
+            },
+            "source_ecs_res": {
+                "name": "Source ECS : appoint électrique",
+                "state": {
+                    "on": "Activé",
+                    "off": "Désactivé"
+                }
+            },
+            "res_ch": {
+                "name": "Marche résistance chauffage",
+                "state": {
+                    "on": "En marche",
+                    "off": "Arrêt"
+                }
+            },
+            "res_ecs": {
+                "name": "Marche résistance ECS",
+                "state": {
+                    "on": "En marche",
+                    "off": "Arrêt"
                 }
             },
             "connectivity": {

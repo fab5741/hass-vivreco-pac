@@ -5,6 +5,15 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.3.5] - 2026-12-18
+
+### Ajouté
+- Capteurs binaires « Marche résistance chauffage » et « Marche résistance ECS », alimentés par la dernière valeur de `res_ch` / `res_ecs` de l'endpoint `/charts/{hp_id}/data/since1h`
+- Sources d'énergie par circuit (chauffage et ECS : PAC et appoint électrique), en switch et en capteur binaire, alimentées par les clés `source/…` de `customer_settings`. Les deux sources d'un même circuit peuvent être actives en même temps, comme sur Vivreco WebControl
+
+### Tests & CI
+- Tests des résistances (extraction de la dernière valeur, réponses vides ou incomplètes) et des sources d'énergie (création des entités, état, commandes)
+
 ## [2.3.4] - 2026-12-15
 
 ### Ajouté

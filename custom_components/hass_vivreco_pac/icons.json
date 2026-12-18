@@ -10,6 +10,14 @@
           "blocking_alarm": "mdi:alert-octagon"
         }
       }
+    },
+    "binary_sensor": {
+      "res_ch": {
+        "default": "mdi:heating-coil"
+      },
+      "res_ecs": {
+        "default": "mdi:heating-coil"
+      }
     }
   }
 }
