@@ -99,6 +99,10 @@ def mock_api_responses():
                     "mode_zone_p/ambiance": "normal",
                     "consigne_p/t_normal_ch": 20.0,
                     "consigne_ecs/t_normal_ecs": 50.0,
+                    "source/source_bt/pac": False,
+                    "source/source_bt/res": True,
+                    "source/source_ecs/pac": True,
+                    "source/source_ecs/res": True,
                 },
             }
         },
@@ -111,6 +115,8 @@ def mock_api_responses():
                 "t_int": [21.0, 21.0],
                 "t_ecs": [46.2, 46.1],
                 "hyg": [45.0, 44.0],
+                "res_ch": [False, True],
+                "res_ecs": [True, False],
             },
         },
         "usage": {

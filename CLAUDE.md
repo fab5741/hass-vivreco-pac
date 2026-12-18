@@ -20,7 +20,7 @@ L'intégration suit l'architecture standard Home Assistant avec un pattern coord
 ### Flux de données
 
 1. **Authentification** : Login avec Basic Auth → récupération token Bearer → récupération hp_id
-2. **Coordinateur** : Appels périodiques vers les endpoints chart (dashboard + since1h), usage, energy, settings et heatpump, fusionnés dans `coordinator.data` (clés `values`, `energy`, `cop`, `usage`, `humidity`, `settings`, `config`, `legacy`, `legacy_energy`, `status`)
+2. **Coordinateur** : Appels périodiques vers les endpoints chart (dashboard + since1h), usage, energy, settings et heatpump, fusionnés dans `coordinator.data` (clés `values`, `energy`, `cop`, `usage`, `humidity`, `resistances`, `settings`, `config`, `legacy`, `legacy_energy`, `status`)
 3. **Entités** : Lisent `coordinator.data` et envoient des commandes via `coordinator.api.send_command()`
 
 ### Points clés
@@ -29,6 +29,8 @@ L'intégration suit l'architecture standard Home Assistant avec un pattern coord
 - Les entités ne sont créées que si la fonctionnalité est supportée par la PAC
 - La version des settings est automatiquement récupérée et incluse dans les commandes pour éviter les conflits
 - **Statut / disponibilité** : `coordinator.data["status"]` vaut `disconnected`, `connected`, `non_blocking_alarm`, `blocking_alarm` (mapping `HEATPUMP_STATUS` depuis le code `data.status`, renvoyé en chaîne par l'API) ou `None`. Quand il vaut `disconnected`, toutes les entités deviennent indisponibles, sauf celles qui définissent `_available_when_disconnected = True` (statut, connexion, taux de connexion). Une entité qui surcharge `available` doit appeler `super().available`
+- **Séries since1h** : l'endpoint renvoie des listes (une valeur par minute sur la dernière heure). Seule la dernière valeur est gardée : `hyg` → `coordinator.data["humidity"]`, `res_ch` / `res_ecs` (`RESISTANCE_KEYS`) → `coordinator.data["resistances"]` (booléens, clé absente si la série est absente ou vide)
+- **Sources d'énergie** : les clés `source/source_bt/{pac,res}` et `source/source_ecs/{pac,res}` de settings (`SOURCE`) donnent un switch et un binary_sensor chacune, créés seulement si la clé est présente. Pas d'exclusion entre elles : PAC et appoint peuvent être actifs ensemble
 - **Ancienne régulation Comfile (écran bleu)** : détectée via `is_legacy_energy_format()` (seul `tableValues.gene` est renvoyé) → `coordinator.data["legacy"] = True`, capteurs dédiés et suppression des entités orphelines (usage, COP)
 - **Compatibilité HA** : climate et water_heater implémentent `native_current_temperature` / `native_target_temperature` / `_attr_native_temperature_unit` (HA 2026.11+) et gardent des alias vers les anciens noms pour les versions antérieures
 
@@ -68,10 +70,10 @@ cp -r custom_components/hass_vivreco_pac /path/to/homeassistant/custom_component
 - **Login** : `POST /api/v1/herja/login` (Basic Auth)
 - **User info** : `GET /api/v1/herja/user/me` (récupère hp_id)
 - **Chart data** : `GET /api/v1/charts/{hp_id}/dashboard` (températures, états)
-- **Chart since1h** : `GET /api/v1/charts/{hp_id}/data/since1h` (humidité)
+- **Chart since1h** : `GET /api/v1/charts/{hp_id}/data/since1h` (humidité, résistances `res_ch` / `res_ecs`)
 - **Usage** : `GET /api/v1/charts/{hp_id}/usage` (répartition d'usage, taux de connexion)
 - **Energy data** : `GET /api/v1/commands/{hp_id}/values/energy_meters` (consommation)
-- **Settings** : `GET /api/v1/commands/{hp_id}/values/customer_settings` (configuration, version)
+- **Settings** : `GET /api/v1/commands/{hp_id}/values/customer_settings` (configuration, modes, consignes, sources d'énergie, version)
 - **Heatpump** : `GET /api/v1/sveith/heatpump/{hp_id}` (statut connexion/alarmes dans `data.status`)
 - **Command** : `POST /api/v1/commands/{hp_id}/command` (envoi de commandes)
 
@@ -92,6 +94,8 @@ cp -r custom_components/hass_vivreco_pac /path/to/homeassistant/custom_component
 
 - **SENSORS** : Définit les capteurs de température avec leurs dépendances (requires: "ch", "ecs", etc.)
 - **MODE** : Mapping des clés API vers les modes de fonctionnement (mode_ch, mode_ecs, etc.)
+- **SOURCE** : Mapping des clés `source/…` de settings vers les sources d'énergie (source_bt_pac, source_bt_res, source_ecs_pac, source_ecs_res)
+- **RESISTANCE_KEYS** : Séries since1h des résistances électriques (res_ch, res_ecs)
 - **CHAUFFAGE_SETPOINTS** : Consignes de température pour chaque preset (confort, normal, réduit, hg)
 - **ECS_SETPOINTS** : Consignes pour l'eau chaude sanitaire
 - **MODE_AMBIANCE_ZONE_PRINCIPALE** : Presets disponibles pour le chauffage
@@ -113,7 +117,7 @@ Les icônes par état sont déclarées dans `icons.json` (par `translation_key`)
 1. **climate** : Contrôle chauffage/rafraîchissement avec presets
 2. **water_heater** : Contrôle du ballon d'eau chaude
 3. **sensor** : Températures (t_ext, t_int, t_ecs, consignes), énergie, COP, usage, humidité, taux de connexion, statut (diagnostic)
-4. **binary_sensor** : États on/off (compresseur, modes actifs) + diagnostic connexion et alarme
-5. **switch** : Activation/désactivation des modes (ch, raf, ecs, app_elec)
+4. **binary_sensor** : États on/off (compresseur, résistances chauffage/ECS, modes actifs, sources d'énergie) + diagnostic connexion et alarme
+5. **switch** : Activation/désactivation des modes (ch, raf, ecs, app_elec) et des sources d'énergie (PAC / appoint, par circuit)
 6. **number** : Réglage des consignes de température
 7. **select** : Sélection des presets (ambiance zone principale, mode ECS)

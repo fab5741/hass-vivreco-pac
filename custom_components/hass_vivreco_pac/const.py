@@ -44,11 +44,26 @@ MODE = {
     "auth_p/etat_glob/aut_raf": "mode_raf",
 }
 
+# Sources d'énergie autorisées par circuit (plusieurs possibles en même temps)
+SOURCE = {
+    "source/source_bt/pac": "source_bt_pac",
+    "source/source_bt/res": "source_bt_res",
+    "source/source_ecs/pac": "source_ecs_pac",
+    "source/source_ecs/res": "source_ecs_res",
+}
+
+# Résistances électriques remontées par l'API since1h
+RESISTANCE_KEYS = ("res_ch", "res_ecs")
+
 MODE_ICON_MAPPING = {
     "mode_appoint_elec": "mdi:flash",
     "mode_ch": "mdi:fire",
     "mode_ecs": "mdi:shower",
     "mode_raf": "mdi:snowflake",
+    "source_bt_pac": "mdi:heat-pump",
+    "source_bt_res": "mdi:flash",
+    "source_ecs_pac": "mdi:heat-pump",
+    "source_ecs_res": "mdi:flash",
 }
 
 SENSORS = {

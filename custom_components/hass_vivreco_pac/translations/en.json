@@ -88,6 +88,18 @@
             },
             "mode_appoint_elec": {
                 "name": "Electric Backup Mode"
+            },
+            "source_bt_pac": {
+                "name": "Heating source: heat pump"
+            },
+            "source_bt_res": {
+                "name": "Heating source: electric backup"
+            },
+            "source_ecs_pac": {
+                "name": "DHW source: heat pump"
+            },
+            "source_ecs_res": {
+                "name": "DHW source: electric backup"
             }
         },
         "binary_sensor": {
@@ -124,6 +136,48 @@
                 "state": {
                     "on": "Running",
                     "off": "Inactive"
+                }
+            },
+            "source_bt_pac": {
+                "name": "Heating source: heat pump",
+                "state": {
+                    "on": "Enabled",
+                    "off": "Disabled"
+                }
+            },
+            "source_bt_res": {
+                "name": "Heating source: electric backup",
+                "state": {
+                    "on": "Enabled",
+                    "off": "Disabled"
+                }
+            },
+            "source_ecs_pac": {
+                "name": "DHW source: heat pump",
+                "state": {
+                    "on": "Enabled",
+                    "off": "Disabled"
+                }
+            },
+            "source_ecs_res": {
+                "name": "DHW source: electric backup",
+                "state": {
+                    "on": "Enabled",
+                    "off": "Disabled"
+                }
+            },
+            "res_ch": {
+                "name": "Heating resistance running",
+                "state": {
+                    "on": "Running",
+                    "off": "Off"
+                }
+            },
+            "res_ecs": {
+                "name": "DHW resistance running",
+                "state": {
+                    "on": "Running",
+                    "off": "Off"
                 }
             },
             "connectivity": {
