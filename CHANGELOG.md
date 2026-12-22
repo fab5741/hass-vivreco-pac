@@ -7,7 +7,12 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Modifié
+- ⚠️ **L'état du chauffe-eau est maintenant le mode ECS** (`hg`, `reduit`, `normal`, `auto`), ou `off` si l'ECS est désactivée. Il valait `on`, `idle` ou `off`. Adaptez les automatisations qui testent `on` ou `idle` : la chauffe en cours est visible dans le capteur « État » (valeur `ecs`)
+- Chauffe-eau en mode « auto » : la consigne affichée est celle qu'applique la PAC. Elle n'est plus modifiable dans ce mode ; auparavant, celle du mode « normal » était modifiée sans le dire
+
 ### Corrigé
+- Chauffe-eau : traductions anglaises manquantes
 - Chauffe-eau : choisir le mode « auto » ne provoque plus d'erreur (`KeyError`)
 - Chauffe-eau : la consigne et ses limites suivent le mode ECS actif. Auparavant, l'entité affichait et modifiait toujours la consigne du mode « normal »
 - Chauffe-eau : changer de mode n'envoie plus de consigne. Si celle du mode choisi était absente des paramètres, la valeur minimale était envoyée à sa place

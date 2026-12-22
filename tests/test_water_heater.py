@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.hass_vivreco_pac.const import DOMAIN, ECS_SETPOINTS
 from custom_components.hass_vivreco_pac.coordinator import VivrecoDataUpdateCoordinator
@@ -19,7 +20,7 @@ async def water_heater(hass, mock_vivreco_api):
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     coordinator.async_request_refresh = AsyncMock()
     coordinator.data = {
-        "values": {"t_ecs": 48.0, "state": "arret"},
+        "values": {"t_ecs": 48.0, "state": "arret", "cons_t_ecs": 42.0},
         "settings": {
             "auth_p/etat_glob/aut_ecs": True,
             MODE_KEY: "reduit",
@@ -76,6 +77,44 @@ async def test_set_temperature_updates_active_mode(water_heater, mode):
     await water_heater.async_set_temperature(temperature=35.0)
 
     assert _sent_values(water_heater) == {ECS_SETPOINTS[mode]["key"]: 35.0}
+
+
+@pytest.mark.parametrize("mode", ["hg", "reduit", "normal", "auto"])
+@pytest.mark.parametrize("pac_state", ["arret", "ecs"])
+async def test_state_is_ecs_mode(water_heater, mode, pac_state):
+    """L'état est le mode ECS, que le ballon soit en chauffe ou non."""
+    water_heater.coordinator.data["settings"][MODE_KEY] = mode
+    water_heater.coordinator.data["values"]["state"] = pac_state
+
+    assert water_heater.state == mode
+    assert water_heater.state in water_heater.operation_list
+
+
+async def test_state_is_off_when_ecs_disabled(water_heater):
+    """L'état est « off » quand l'ECS est désactivée, quel que soit le mode."""
+    water_heater.coordinator.data["settings"]["auth_p/etat_glob/aut_ecs"] = False
+
+    assert water_heater.state == "off"
+
+
+@pytest.mark.parametrize("setpoint", [10.0, 42.0, 60.0])
+async def test_auto_shows_setpoint_applied_by_heat_pump(water_heater, setpoint):
+    """En « auto », la consigne est celle que la PAC applique."""
+    water_heater.coordinator.data["settings"][MODE_KEY] = "auto"
+    water_heater.coordinator.data["values"]["cons_t_ecs"] = setpoint
+
+    assert water_heater.target_temperature == setpoint
+    assert water_heater.min_temp <= setpoint <= water_heater.max_temp
+
+
+async def test_auto_refuses_setpoint_change(water_heater):
+    """En « auto », modifier la consigne est refusé, sans commande envoyée."""
+    water_heater.coordinator.data["settings"][MODE_KEY] = "auto"
+
+    with pytest.raises(ServiceValidationError):
+        await water_heater.async_set_temperature(temperature=45.0)
+
+    water_heater.coordinator.api.send_command.assert_not_awaited()
 
 
 async def test_unknown_mode_falls_back_to_normal(water_heater):

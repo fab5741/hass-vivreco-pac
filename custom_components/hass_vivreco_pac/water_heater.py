@@ -9,12 +9,11 @@ from homeassistant.components.water_heater import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_TEMPERATURE,
-    STATE_IDLE,
     STATE_OFF,
-    STATE_ON,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 from .const import DOMAIN, ECS_SETPOINTS, MODE_AMBIANCE_ECS
 from .entity import VivrecoBaseEntity
@@ -60,22 +59,28 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         return mode if mode is not None else "normal"
 
     @property
-    def _setpoint(self) -> dict:
+    def _setpoint(self) -> dict | None:
         """Consigne (clé, min, max) du mode ECS actif.
 
-        Le mode « auto » n'a pas de consigne propre : on utilise celle du mode
-        « normal ».
+        Returns:
+            None en mode « auto » : la PAC choisit la consigne selon son programme.
         """
+        if self._ecs_mode == "auto":
+            return None
         return ECS_SETPOINTS.get(self._ecs_mode, ECS_SETPOINTS["normal"])
 
     @property
     def min_temp(self) -> float:
-        """Consigne minimale du mode ECS actif."""
+        """Consigne minimale du mode actif, ou de tous les modes en « auto »."""
+        if self._setpoint is None:
+            return min(info["min"] for info in ECS_SETPOINTS.values())
         return self._setpoint["min"]
 
     @property
     def max_temp(self) -> float:
-        """Consigne maximale du mode ECS actif."""
+        """Consigne maximale du mode actif, ou de tous les modes en « auto »."""
+        if self._setpoint is None:
+            return max(info["max"] for info in ECS_SETPOINTS.values())
         return self._setpoint["max"]
 
     @property
@@ -94,18 +99,18 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
 
     @property
     def current_operation(self) -> str:
-        """Retourne l’état de fonctionnement du ballon ECS."""
-        state = self.coordinator.data.get("values", {}).get("state")
+        """Retourne le mode ECS actif, ou « off » si l'ECS est désactivée.
 
-        if not self.is_on:
-            return STATE_OFF
-        if state == "ecs":
-            return STATE_ON  # chauffe en cours
-        return STATE_IDLE  # ECS activée mais pas en chauffe
+        C'est aussi l'état de l'entité. La chauffe en cours est visible dans le
+        capteur d'état de la PAC (valeur « ecs »).
+        """
+        return self._ecs_mode if self.is_on else STATE_OFF
 
     @property
     def native_target_temperature(self):
-        """Retourne la consigne du mode ECS actif."""
+        """Consigne du mode actif, ou celle appliquée par la PAC en « auto »."""
+        if self._setpoint is None:
+            return self.coordinator.data.get("values", {}).get("cons_t_ecs")
         return self.coordinator.data.get("settings", {}).get(self._setpoint["key"])
 
     target_temperature = native_target_temperature
@@ -114,6 +119,12 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         """Définit une nouvelle consigne ECS pour le mode actif."""
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
+
+        if self._setpoint is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="ecs_auto_setpoint_read_only",
+            )
 
         _LOGGER.debug(
             "Changement consigne ECS %s → %.1f °C", self._ecs_mode, temperature

@@ -281,6 +281,23 @@
                     "blocking_alarm": "Blocking alarm"
                 }
             }
+        },
+        "water_heater": {
+            "ecs": {
+                "name": "DHW",
+                "state": {
+                    "off": "Off",
+                    "hg": "Frost protection",
+                    "reduit": "Reduced",
+                    "normal": "Normal",
+                    "auto": "Automatic"
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "ecs_auto_setpoint_read_only": {
+            "message": "In automatic mode, the heat pump sets the DHW temperature from its schedule. Change the setpoint of the mode you want (frost protection, reduced or normal), or switch mode."
         }
     }
 }
