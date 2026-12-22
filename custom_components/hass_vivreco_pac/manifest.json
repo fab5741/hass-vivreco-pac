@@ -9,5 +9,5 @@
     "issue_tracker": "https://github.com/fab5741/hass-vivreco-pac/issues",
     "requirements": [],
     "single_config_entry": true,
-    "version": "2.3.5"
+    "version": "2.4.0"
 }
