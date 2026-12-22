@@ -287,14 +287,17 @@
                 "name": "ECS",
                 "state": {
                     "off": "Arrêté",
-                    "on": "En marche"
-                },
-                "operation_mode": {
                     "hg": "Hors-gel",
                     "reduit": "Réduit",
-                    "normal": "Normal"
+                    "normal": "Normal",
+                    "auto": "Automatique"
                 }
             }
+        }
+    },
+    "exceptions": {
+        "ecs_auto_setpoint_read_only": {
+            "message": "En mode automatique, la PAC choisit la consigne ECS selon son programme. Modifiez la consigne du mode voulu (hors-gel, réduit ou normal), ou changez de mode."
         }
     }
 }
