@@ -1,5 +1,6 @@
 """Fixtures communes pour les tests."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -139,6 +140,7 @@ def mock_response():
         response = MagicMock()
         response.status = status
         response.json = AsyncMock(return_value=json_data or {})
+        response.text = AsyncMock(return_value=json.dumps(json_data or {}))
         return AsyncContextManagerMock(response)
 
     return _mock_response

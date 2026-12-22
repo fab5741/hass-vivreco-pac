@@ -182,19 +182,28 @@ async def test_send_command_network_error(mock_aiohttp_session):
     mock_aiohttp_session.post.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "json_mock",
+    [
+        pytest.param(AsyncMock(side_effect=ValueError), id="invalid_json"),
+        # aiohttp renvoie None pour un corps vide
+        pytest.param(AsyncMock(return_value=None), id="empty_body"),
+    ],
+)
 @pytest.mark.asyncio
 async def test_send_command_accepted_with_unreadable_body(
-    mock_aiohttp_session, mock_response
+    mock_aiohttp_session, mock_response, json_mock
 ):
-    """Un 201 sans JSON valide reste une commande acceptée."""
+    """Un 201 sans JSON valide reste une commande acceptée, envoyée une fois."""
     api = VivrecoApiClient("test@example.com", "password", mock_aiohttp_session)
     api.api_token = "test_token"
     api.hp_id = "test_hp_id"
     response = mock_response(201)
-    response.return_value.json = AsyncMock(side_effect=ValueError)
+    response.return_value.json = json_mock
     mock_aiohttp_session.post = MagicMock(return_value=response)
 
     assert await api.send_command("customer_settings", {}) == {}
+    mock_aiohttp_session.post.assert_called_once()
 
 
 @pytest.mark.asyncio

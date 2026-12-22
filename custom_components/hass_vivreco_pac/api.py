@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import logging
+import time
 from typing import Any
 
 import aiohttp
@@ -21,6 +22,9 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Longueur maximale du corps d'une réponse d'erreur repris dans les logs
+MAX_ERROR_BODY = 500
 
 
 class VivrecoApiError(HomeAssistantError):
@@ -64,6 +68,9 @@ class VivrecoApiClient:
         self.hp_id: str | None = None
         self.version: str | None = None
         self._login_lock = asyncio.Lock()
+        # Derniers settings lus : servent à expliquer une commande refusée
+        self._settings_keys: set[str] = set()
+        self._settings_read_at: float | None = None
 
     async def login(self) -> None:
         """Connexion et récupération du token API.
@@ -151,6 +158,8 @@ class VivrecoApiClient:
         if api_data and "values" in api_data:
             values_section = api_data["values"]
             self.version = values_section.get("version")
+            self._settings_keys = set(values_section.get("values") or {})
+            self._settings_read_at = time.monotonic()
             _LOGGER.debug("Version des settings récupérée : %s", self.version)
 
         _LOGGER.debug("Données API settings récupérées: %s", self._redact(api_data))
@@ -164,7 +173,31 @@ class VivrecoApiClient:
         """
         url = API_SETTINGS_COMMAND.format(hp_id=self.hp_id)
         payload = {"group": group, "values": values, "version": self.version}
-        return await self._request("post", url, expected_status=201, json=payload)
+        _LOGGER.debug("Commande envoyée : %s", self._redact(payload))
+        try:
+            return await self._request("post", url, expected_status=201, json=payload)
+        except VivrecoApiError as err:
+            if err.status is not None:
+                self._log_refused_command(values, err)
+            raise
+
+    def _log_refused_command(self, values: dict, err: VivrecoApiError) -> None:
+        """Journalise de quoi comprendre une commande refusée (cf. issue #13)."""
+        age = (
+            "jamais lue"
+            if self._settings_read_at is None
+            else f"lue il y a {time.monotonic() - self._settings_read_at:.0f} s"
+        )
+        _LOGGER.error(
+            "Commande refusée. %s. Version des settings : %s (%s). "
+            "Clés envoyées : %d sur %d connues. Clés inconnues de la PAC : %s",
+            err,
+            self.version,
+            age,
+            len(values),
+            len(self._settings_keys),
+            sorted(set(values) - self._settings_keys) or "aucune",
+        )
 
     async def _get_json(self, url: str) -> dict:
         """Envoie une requête GET et retourne la réponse JSON."""
@@ -185,34 +218,43 @@ class VivrecoApiClient:
         """
         label = f"{method.upper()} {self._redact(url)}"
         token = self.api_token
-        status, data = await self._send(method, url, label, expected_status, **kwargs)
-        if status == 401:
+        data = await self._send(method, url, label, expected_status, **kwargs)
+        if data is None:
             _LOGGER.debug("Token expiré, reconnexion")
             await self._renew_token(token)
-            status, data = await self._send(
-                method, url, label, expected_status, **kwargs
-            )
-        if status != expected_status:
-            raise VivrecoApiError(f"Erreur API {label} : HTTP {status}", status)
+            data = await self._send(method, url, label, expected_status, **kwargs)
+        if data is None:
+            raise VivrecoApiError(f"Erreur API {label} : HTTP 401", 401)
         return data
 
     async def _send(
         self, method: str, url: str, label: str, expected_status: int, **kwargs: Any
-    ) -> tuple[int, dict]:
-        """Envoie une requête, et décode la réponse si le statut est attendu."""
+    ) -> dict | None:
+        """Envoie une requête et décode la réponse.
+
+        Returns:
+            Réponse JSON, ou None si le token est refusé (HTTP 401).
+        """
         try:
             async with getattr(self.session, method)(
                 url, headers=self._headers, **kwargs
             ) as response:
-                if response.status != expected_status:
-                    return response.status, {}
+                status = response.status
+                if status == 401:
+                    return None
+                if status != expected_status:
+                    body = self._redact(await response.text())[:MAX_ERROR_BODY]
+                    raise VivrecoApiError(
+                        f"Erreur API {label} : HTTP {status}, réponse : {body}", status
+                    )
                 try:
-                    return response.status, await response.json()
+                    # Corps vide : None, à ne pas confondre avec un token refusé
+                    return await response.json() or {}
                 except (aiohttp.ContentTypeError, ValueError):
                     if method != "post":
                         raise
                     # Commande acceptée : un corps illisible n'est pas un échec
-                    return response.status, {}
+                    return {}
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise self._network_error(label, err) from None
 

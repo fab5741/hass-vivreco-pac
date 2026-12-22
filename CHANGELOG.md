@@ -26,6 +26,9 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - Chauffe-eau : changer de mode n'envoie plus de consigne. Si celle du mode choisi était absente des paramètres, la valeur minimale était envoyée à sa place
 - `aiohttp` n'est plus déclaré dans le manifest : il est fourni par Home Assistant, et hassfest refuse désormais cette déclaration
 
+### Diagnostic
+- Une commande refusée par Vivreco est expliquée dans les logs : réponse du serveur, version et ancienneté des paramètres, clés inconnues de la PAC (#13)
+
 ### Sécurité
 - Le token de connexion n'est plus écrit dans les logs de débogage. L'email, le mot de passe et l'identifiant de la PAC y sont masqués. Si vous avez publié des logs de débogage d'une version antérieure, supprimez-les
 

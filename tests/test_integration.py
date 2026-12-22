@@ -45,7 +45,7 @@ class FakeResponse:
 
     async def text(self):
         """Contenu brut."""
-        return json.dumps(self._payload)
+        return json.dumps(self._payload, ensure_ascii=False)
 
 
 class FakeVivreco:
@@ -247,6 +247,24 @@ async def test_failed_command_is_reported(hass, entry, server):  # noqa: F811
 
     with pytest.raises(HomeAssistantError):
         await _switch_on(hass)
+
+
+async def test_refused_command_is_explained(hass, entry, server, caplog):  # noqa: F811
+    """Le log d'une commande refusée suffit au diagnostic, sans secret (#13)."""
+    await _setup(hass, entry)
+    server.failures["/command"] = 400
+    server.error_body = {"message": "clé invalide", "url": f"/commands/{HP_ID}"}
+
+    with pytest.raises(HomeAssistantError):
+        await _switch_on(hass)
+
+    [log] = [r.getMessage() for r in caplog.records if "Commande refusée" in r.message]
+    assert "HTTP 400" in log
+    assert "clé invalide" in log
+    assert "v180:test" in log
+    # Le switch chauffage envoie aut_raf même si la PAC ne l'expose pas
+    assert "Clés inconnues de la PAC : ['auth_p/etat_glob/aut_raf']" in log
+    assert HP_ID not in log
 
 
 async def test_refused_credentials_start_reauth(hass, entry, server):  # noqa: F811
