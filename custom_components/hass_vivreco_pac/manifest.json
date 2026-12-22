@@ -7,7 +7,7 @@
     "documentation": "https://github.com/fab5741/hass-vivreco-pac",
     "iot_class": "cloud_polling",
     "issue_tracker": "https://github.com/fab5741/hass-vivreco-pac/issues",
-    "requirements": ["aiohttp"],
+    "requirements": [],
     "single_config_entry": true,
     "version": "2.3.5"
 }

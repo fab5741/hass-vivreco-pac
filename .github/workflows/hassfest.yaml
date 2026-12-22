@@ -1,14 +1,23 @@
 name: Validate with hassfest
 
+# Pas de « schedule » ici : GitHub désactive un workflow planifié après 60 jours
+# sans activité sur le dépôt, ce qui couperait aussi push et pull_request.
+# La validation périodique est dans scheduled.yml.
 on:
   push:
+    branches: [main]
   pull_request:
-  schedule:
-    - cron: "0 0 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   validate:
-    runs-on: "ubuntu-latest"
+    # Nom exigé par la protection de main : ne pas le changer seul
+    name: hassfest
+    runs-on: ubuntu-latest
     steps:
-      - uses: "actions/checkout@v3"
+      - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master

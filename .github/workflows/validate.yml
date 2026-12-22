@@ -1,18 +1,24 @@
 name: HACS validation
 
+# Pas de « schedule » ici : voir hassfest.yaml et scheduled.yml.
 on:
-  push: 
+  push:
+    branches: [main]
   pull_request:
-  schedule:
-    - cron: "0 0 * * *"
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   validate-hacs:
-    runs-on: "ubuntu-latest"
+    # Nom exigé par la protection de main : ne pas le changer seul
+    name: HACS
+    runs-on: ubuntu-latest
     steps:
-      - uses: "actions/checkout@v3"
+      - uses: actions/checkout@v4
       - name: HACS validation
-        uses: "hacs/action@main"
+        uses: hacs/action@main
         with:
-          category: "integration"
+          category: integration

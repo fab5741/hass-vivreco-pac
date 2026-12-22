@@ -5,6 +5,15 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Corrigé
+- `aiohttp` n'est plus déclaré dans le manifest : il est fourni par Home Assistant, et hassfest refuse désormais cette déclaration
+
+### Tests & CI
+- Les validations hassfest et HACS ne sont plus exposées à la désactivation automatique de GitHub : leur exécution planifiée est dans un workflow séparé
+- Les tests utilisent les contraintes de dépendances de Home Assistant (`habluetooth` 10 faisait échouer tous les tests sur Python 3.14)
+
 ## [2.3.5] - 2026-12-18
 
 ### Ajouté

@@ -29,6 +29,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements_test.txt
+          # Home Assistant ne fixe pas toutes ses dépendances indirectes : sans
+          # ses contraintes, une nouvelle version de l'une d'elles (par exemple
+          # habluetooth 10) fait échouer tous les tests.
+          pip install -r requirements_test.txt -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
 
       - name: Run tests with pytest
         run: |
