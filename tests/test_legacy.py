@@ -188,7 +188,7 @@ async def test_coordinator_legacy_has_no_cop(hass, legacy_api):
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": legacy_api}
 
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
 
     assert coordinator.data["legacy"] is True
     assert coordinator.data["cop"] == {}
@@ -201,7 +201,7 @@ async def test_coordinator_recent_format_unchanged(hass, mock_vivreco_api):
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": mock_vivreco_api}
 
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
 
     assert coordinator.data["legacy"] is False
     assert coordinator.data["legacy_energy"] == {}
@@ -211,7 +211,7 @@ async def test_coordinator_recent_format_unchanged(hass, mock_vivreco_api):
 async def _setup_sensors(hass, api, registry=None):
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": api}
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
     entry = MagicMock()
     entry.entry_id = "test_entry"
     hass.data["hass_vivreco_pac"]["test_entry"] = coordinator

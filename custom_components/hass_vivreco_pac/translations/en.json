@@ -9,10 +9,21 @@
                 },
                 "title": "Login to Vivreco WebControl",
                 "description": "Please enter your Vivreco WebControl login credentials"
+            },
+            "reauth_confirm": {
+                "title": "Vivreco WebControl password",
+                "description": "Vivreco rejected the credentials for {email}. Please enter the current password.",
+                "data": {
+                    "password": "Password"
+                }
             }
         },
         "error": {
-            "invalid_auth": "Invalid credentials. Please check your email and password."
+            "invalid_auth": "Invalid credentials. Please check your email and password.",
+            "cannot_connect": "Unable to retrieve the heat pump from Vivreco. Try again later; see the logs for details."
+        },
+        "abort": {
+            "reauth_successful": "Password updated."
         }
     },
     "options": {

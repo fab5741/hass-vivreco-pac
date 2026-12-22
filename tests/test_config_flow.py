@@ -7,6 +7,7 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, CONF_SCAN_INTERVAL
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hass_vivreco_pac.api import VivrecoApiError, VivrecoAuthError
 from custom_components.hass_vivreco_pac.config_flow import (
     VivrecoConfigFlow,
     VivrecoOptionsFlow,
@@ -60,9 +61,16 @@ async def test_config_flow_successful_login(hass):
         mock_api.fetch_hp_id.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        pytest.param(VivrecoAuthError("x", 401), "invalid_auth", id="refused"),
+        pytest.param(VivrecoApiError("x", 503), "cannot_connect", id="server_down"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_config_flow_invalid_credentials(hass):
-    """Test de configuration avec credentials invalides."""
+async def test_config_flow_login_errors(hass, error, expected):
+    """Identifiants refusés et panne du serveur donnent deux messages distincts."""
     flow = VivrecoConfigFlow()
     flow.hass = hass
 
@@ -70,7 +78,7 @@ async def test_config_flow_invalid_credentials(hass):
         "custom_components.hass_vivreco_pac.config_flow.VivrecoApiClient"
     ) as mock_api_class:
         mock_api = mock_api_class.return_value
-        mock_api.login = AsyncMock(side_effect=Exception("Invalid credentials"))
+        mock_api.login = AsyncMock(side_effect=error)
 
         result = await flow.async_step_user(
             user_input={
@@ -81,7 +89,7 @@ async def test_config_flow_invalid_credentials(hass):
         )
 
         assert result["type"] == FlowResultType.FORM
-        assert result["errors"] == {"base": "invalid_auth"}
+        assert result["errors"] == {"base": expected}
 
 
 @pytest.mark.asyncio

@@ -1,12 +1,15 @@
 """Tests pour le client API Vivreco."""
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
-from homeassistant.exceptions import ConfigEntryNotReady
 
-from custom_components.hass_vivreco_pac.api import VivrecoApiClient
+from custom_components.hass_vivreco_pac.api import (
+    VivrecoApiClient,
+    VivrecoApiError,
+    VivrecoAuthError,
+)
 
 
 @pytest.mark.asyncio
@@ -31,7 +34,7 @@ async def test_login_failure_invalid_credentials(mock_aiohttp_session, mock_resp
     response = mock_response(401, {})
     mock_aiohttp_session.post = MagicMock(return_value=response)
 
-    with pytest.raises(ConfigEntryNotReady):
+    with pytest.raises(VivrecoAuthError):
         await api.login()
 
 
@@ -44,8 +47,24 @@ async def test_login_network_error(mock_aiohttp_session):
         side_effect=aiohttp.ClientError("Network error")
     )
 
-    with pytest.raises(ConfigEntryNotReady):
+    with pytest.raises(VivrecoApiError):
         await api.login()
+
+
+@pytest.mark.parametrize("status", [403, 500, 503])
+@pytest.mark.asyncio
+async def test_login_server_error_is_not_auth_error(
+    mock_aiohttp_session, mock_response, status
+):
+    """Seul un 401 met en cause les identifiants."""
+    api = VivrecoApiClient("test@example.com", "password", mock_aiohttp_session)
+    mock_aiohttp_session.post = MagicMock(return_value=mock_response(status, {}))
+
+    with pytest.raises(VivrecoApiError) as err:
+        await api.login()
+
+    assert not isinstance(err.value, VivrecoAuthError)
+    assert err.value.status == status
 
 
 @pytest.mark.asyncio
@@ -104,19 +123,25 @@ async def test_get_energy_data_success(
 
 
 @pytest.mark.asyncio
-async def test_get_json_with_401_invalidates_token(mock_aiohttp_session, mock_response):
-    """Test que le token est invalidé en cas d'erreur 401."""
+async def test_get_json_retries_only_once_after_401(
+    mock_aiohttp_session, mock_api_responses, mock_response
+):
+    """Après un 401 : une reconnexion, un seul nouvel essai, puis une erreur."""
     api = VivrecoApiClient("test@example.com", "password", mock_aiohttp_session)
-    api.api_token = "test_token"
+    api.api_token = "expired"
     api.hp_id = "test_hp_id"
+    mock_aiohttp_session.get = MagicMock(return_value=mock_response(401, {}))
+    mock_aiohttp_session.post = MagicMock(
+        return_value=mock_response(200, mock_api_responses["login"])
+    )
 
-    response = mock_response(401, {})
-    mock_aiohttp_session.get = MagicMock(return_value=response)
+    with pytest.raises(VivrecoApiError) as err:
+        await api._get_json("http://test.com")
 
-    data = await api._get_json("http://test.com")
-
-    assert api.api_token is None
-    assert data == {}
+    # La connexion a réussi : les identifiants ne sont pas en cause
+    assert not isinstance(err.value, VivrecoAuthError)
+    assert mock_aiohttp_session.get.call_count == 2
+    mock_aiohttp_session.post.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -150,11 +175,26 @@ async def test_send_command_network_error(mock_aiohttp_session):
         side_effect=aiohttp.ClientError("Network error")
     )
 
-    result = await api.send_command(
-        "customer_settings", {"auth_p/etat_glob/aut_ch": True}
-    )
+    with pytest.raises(VivrecoApiError):
+        await api.send_command("customer_settings", {"auth_p/etat_glob/aut_ch": True})
 
-    assert result == {}
+    # Pas de nouvel essai : la commande a pu être exécutée
+    mock_aiohttp_session.post.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_send_command_accepted_with_unreadable_body(
+    mock_aiohttp_session, mock_response
+):
+    """Un 201 sans JSON valide reste une commande acceptée."""
+    api = VivrecoApiClient("test@example.com", "password", mock_aiohttp_session)
+    api.api_token = "test_token"
+    api.hp_id = "test_hp_id"
+    response = mock_response(201)
+    response.return_value.json = AsyncMock(side_effect=ValueError)
+    mock_aiohttp_session.post = MagicMock(return_value=response)
+
+    assert await api.send_command("customer_settings", {}) == {}
 
 
 @pytest.mark.asyncio
