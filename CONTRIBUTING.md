@@ -64,6 +64,9 @@ cd hass-vivreco-pac
 pip install -r requirements_test.txt
 pip install pre-commit black ruff isort
 
+# Aligner les dépendances sur celles de Home Assistant (comme la CI)
+pip install -r requirements_test.txt -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
+
 # Installer les hooks pre-commit
 pre-commit install
 ```
@@ -196,6 +199,12 @@ Types : `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
 - Décrire **comment** le changement résout le problème
 - Mentionner les issues liées (`Fixes #123`)
 - Ajouter des captures d'écran si pertinent
+
+### CI et première contribution
+
+La CI lance les tests (Python 3.13 et 3.14), le lint, hassfest et la validation HACS.
+
+Pour votre première contribution, GitHub attend l'accord du mainteneur avant de lancer la CI. Ce délai peut atteindre quelques jours : les vérifications restent « en attente », et vous n'avez rien à faire ni à repousser. Vous pouvez lancer les tests en local en attendant.
 
 ### Review
 

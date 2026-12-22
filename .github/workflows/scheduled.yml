@@ -1,0 +1,18 @@
+name: Validations planifiées
+
+# Détecte les nouvelles règles de hassfest et de HACS, même sans commit.
+# GitHub désactive ce workflow après 60 jours sans activité sur le dépôt :
+# seul ce fichier est touché, les validations des PR continuent.
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hassfest:
+    uses: ./.github/workflows/hassfest.yaml
+  hacs:
+    uses: ./.github/workflows/validate.yml
