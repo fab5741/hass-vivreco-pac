@@ -3,7 +3,9 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
+from custom_components.hass_vivreco_pac.api import VivrecoApiError
 from custom_components.hass_vivreco_pac.coordinator import (
     VivrecoDataUpdateCoordinator,
     parse_heatpump_status,
@@ -49,7 +51,7 @@ async def test_coordinator_update_data_success(hass, mock_api_for_coordinator):
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
 
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
 
     # Vérification des données de base (chart_data)
     assert coordinator.data["values"]["t_ext"] == 5.2
@@ -72,7 +74,7 @@ async def test_coordinator_parses_energy_and_cop(hass, mock_api_for_coordinator)
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
 
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
 
     # Vérifier energyValues
     assert isinstance(coordinator.data["energy"], list)
@@ -92,7 +94,7 @@ async def test_coordinator_detects_features_from_settings(
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
 
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
 
     # Vérifier la configuration détectée
     assert coordinator.data["config"]["ch"] is True
@@ -111,38 +113,113 @@ async def test_coordinator_reconnects_if_token_missing(hass, mock_api_for_coordi
 
     hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
 
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
 
     # Vérifier que les méthodes de connexion ont été appelées
     mock_api_for_coordinator.login.assert_called_once()
     mock_api_for_coordinator.fetch_hp_id.assert_called_once()
 
 
-@pytest.mark.asyncio
-async def test_coordinator_handles_api_errors_gracefully(
-    hass, mock_api_for_coordinator
-):
-    """Test que le coordinateur ne crash pas si l'API renvoie des données vides."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-
-    # Mock de TOUS les retours en vide
-    mock_api_for_coordinator.get_chart_data.return_value = {}
-    mock_api_for_coordinator.get_chart_data_since1h.return_value = {}  # Ajouté
-    mock_api_for_coordinator.get_usage_data.return_value = {}  # Ajouté
-    mock_api_for_coordinator.get_energy_data.return_value = {}
-    mock_api_for_coordinator.get_settings_data.return_value = {}
-    mock_api_for_coordinator.get_heatpump_data.return_value = {}
-
+@pytest.fixture
+def coordinator(hass, mock_api_for_coordinator):
+    """Coordinateur branché sur l'API simulée."""
     hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
+    return VivrecoDataUpdateCoordinator(hass, update_interval=5)
 
-    await coordinator._async_update_data()
 
-    # Vérifier que les structures restent cohérentes ou vides
-    assert coordinator.data["energy"] == []
-    assert coordinator.data["cop"] == {}
-    assert coordinator.data["usage"] == {}
-    assert coordinator.data["humidity"] is None
-    assert coordinator.data["status"] is None
+@pytest.mark.asyncio
+async def test_optional_endpoints_empty(coordinator, mock_api_for_coordinator):
+    """Des réponses facultatives vides donnent des valeurs vides, sans erreur."""
+    api = mock_api_for_coordinator
+    api.get_chart_data_since1h.return_value = {}
+    api.get_usage_data.return_value = {}
+    api.get_energy_data.return_value = {}
+    api.get_heatpump_data.return_value = {}
+
+    data = await coordinator._async_update_data()
+
+    assert data["energy"] == []
+    assert data["cop"] == {}
+    assert data["usage"] == {}
+    assert data["humidity"] is None
+    assert data["status"] is None
+    assert data["config"]["ch"] is True
+
+
+@pytest.mark.asyncio
+async def test_failed_update_keeps_previous_data(coordinator, mock_api_for_coordinator):
+    """Un cycle en échec ne laisse pas de données partielles."""
+    await coordinator.async_refresh()
+    before = coordinator.data
+    mock_api_for_coordinator.get_settings_data.side_effect = VivrecoApiError("x", 500)
+
+    await coordinator.async_refresh()
+
+    assert not coordinator.last_update_success
+    assert coordinator.data is before
+    assert coordinator.data["settings"]
+
+
+@pytest.mark.asyncio
+async def test_first_load_waits_for_energy(coordinator, mock_api_for_coordinator):
+    """Sans l'énergie, le type de régulation est inconnu : réessayer plus tard."""
+    mock_api_for_coordinator.get_energy_data.side_effect = VivrecoApiError("x", 503)
+
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_first_load_without_energy_endpoint(
+    coordinator, mock_api_for_coordinator
+):
+    """Un refus définitif de l'énergie n'empêche pas l'intégration de démarrer."""
+    mock_api_for_coordinator.get_energy_data.side_effect = VivrecoApiError("x", 404)
+
+    data = await coordinator._async_update_data()
+
+    assert data["energy"] == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_kept_when_energy_fails(coordinator, mock_api_for_coordinator):
+    """Une panne de l'énergie ne change pas le type de régulation détecté."""
+    gene = [{"total": "10h"}, {"total": 5}, {"total": 2}]
+    mock_api_for_coordinator.get_energy_data.return_value = {
+        "values": {"values": {"tableValues": {"gene": gene}}}
+    }
+    await coordinator.async_refresh()
+    assert coordinator.data["legacy"] is True
+
+    mock_api_for_coordinator.get_energy_data.side_effect = VivrecoApiError("x", 500)
+    await coordinator.async_refresh()
+
+    assert coordinator.last_update_success
+    assert coordinator.data["legacy"] is True
+    assert coordinator.data["legacy_energy"] == {}
+
+
+@pytest.mark.parametrize(
+    ("status", "success"),
+    [
+        pytest.param("0", True, id="disconnected"),
+        pytest.param("1", False, id="connected"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_empty_required_response(
+    coordinator, mock_api_for_coordinator, status, success
+):
+    """Une réponse vide n'est acceptée que si la PAC est déconnectée."""
+    await coordinator.async_refresh()
+    mock_api_for_coordinator.get_chart_data.return_value = {}
+    mock_api_for_coordinator.get_heatpump_data.return_value = {
+        "data": {"status": status}
+    }
+
+    await coordinator.async_refresh()
+
+    assert coordinator.last_update_success is success
 
 
 @pytest.mark.parametrize(

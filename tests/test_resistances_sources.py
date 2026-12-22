@@ -19,7 +19,7 @@ SOURCE_TRANSLATION_KEYS = set(SOURCE.values())
 async def _coordinator(hass, api) -> VivrecoDataUpdateCoordinator:
     coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
     hass.data["hass_vivreco_pac"] = {"api": api, "test_entry": coordinator}
-    await coordinator._async_update_data()
+    coordinator.data = await coordinator._async_update_data()
     return coordinator
 
 

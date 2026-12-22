@@ -1,13 +1,15 @@
 """Gère la configuration de l'intégration Vivreco PAC via l'interface UI."""
 
 import logging
+from collections.abc import Mapping
+from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, CONF_SCAN_INTERVAL
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import VivrecoApiClient
+from .api import VivrecoApiClient, VivrecoApiError, VivrecoAuthError
 from .const import DEFAULT_UPDATE_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,28 +31,9 @@ class VivrecoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
 
         if user_input is not None:
-            # Valider les credentials en tentant une connexion
-            session = async_get_clientsession(self.hass)
-            api = VivrecoApiClient(
-                username=user_input[CONF_EMAIL],
-                password=user_input[CONF_PASSWORD],
-                session=session,
-            )
-
-            try:
-                # Tenter de se connecter et récupérer l'ID de la PAC
-                await api.login()
-                await api.fetch_hp_id()
-
-                # Si on arrive ici, les credentials sont valides
-                _LOGGER.info(
-                    "Connexion réussie à l'API Vivreco pour HP ID: %s", api.hp_id
-                )
+            errors = await self._async_check_credentials(user_input)
+            if not errors:
                 return self.async_create_entry(title="Vivreco PAC", data=user_input)
-
-            except Exception as e:
-                _LOGGER.error("Échec de connexion à l'API Vivreco: %s", e)
-                errors["base"] = "invalid_auth"
 
         data_schema = vol.Schema(
             {
@@ -64,6 +47,54 @@ class VivrecoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user", data_schema=data_schema, errors=errors
+        )
+
+    async def _async_check_credentials(self, data: Mapping[str, Any]) -> dict[str, str]:
+        """Tente une connexion et cherche la PAC du compte.
+
+        Returns:
+            Erreurs du formulaire, dictionnaire vide si tout est valide.
+        """
+        api = VivrecoApiClient(
+            username=data[CONF_EMAIL],
+            password=data[CONF_PASSWORD],
+            session=async_get_clientsession(self.hass),
+        )
+        try:
+            await api.login()
+            await api.fetch_hp_id()
+        except VivrecoAuthError:
+            return {"base": "invalid_auth"}
+        except VivrecoApiError as err:
+            _LOGGER.error("Échec de connexion à l'API Vivreco : %s", err)
+            return {"base": "cannot_connect"}
+        return {}
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
+        """Identifiants refusés par Vivreco : demander le nouveau mot de passe."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        """Vérifie le nouveau mot de passe, puis recharge l'intégration."""
+        entry = self._get_reauth_entry()
+        errors = {}
+
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            errors = await self._async_check_credentials(data)
+            if not errors:
+                changed = self.hass.config_entries.async_update_entry(entry, data=data)
+                # L'écouteur de __init__.py recharge l'entrée si elle a changé,
+                # mais il n'existe pas tant que l'intégration n'est pas chargée
+                if not changed or not entry.update_listeners:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reauth_successful")
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            description_placeholders={"email": entry.data[CONF_EMAIL]},
+            errors=errors,
         )
 
 

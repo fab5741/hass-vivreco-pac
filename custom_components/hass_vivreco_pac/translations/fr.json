@@ -9,10 +9,21 @@
                 },
                 "title": "Connexion à Vivreco WebControl",
                 "description": "Veuillez saisir vos identifiants d'accès à Vivreco WebControl"
+            },
+            "reauth_confirm": {
+                "title": "Mot de passe Vivreco WebControl",
+                "description": "Vivreco refuse les identifiants du compte {email}. Saisissez le mot de passe actuel.",
+                "data": {
+                    "password": "Mot de passe"
+                }
             }
         },
         "error": {
-            "invalid_auth": "Identifiants invalides. Veuillez vérifier votre email et mot de passe."
+            "invalid_auth": "Identifiants invalides. Veuillez vérifier votre email et mot de passe.",
+            "cannot_connect": "Impossible de récupérer la PAC auprès de Vivreco. Réessayez plus tard ; le détail est dans les logs."
+        },
+        "abort": {
+            "reauth_successful": "Mot de passe mis à jour."
         }
     },
     "options": {

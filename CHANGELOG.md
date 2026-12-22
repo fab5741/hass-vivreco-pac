@@ -10,13 +10,24 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ### Modifié
 - ⚠️ **L'état du chauffe-eau est maintenant le mode ECS** (`hg`, `reduit`, `normal`, `auto`), ou `off` si l'ECS est désactivée. Il valait `on`, `idle` ou `off`. Adaptez les automatisations qui testent `on` ou `idle` : la chauffe en cours est visible dans le capteur « État » (valeur `ecs`)
 - Chauffe-eau en mode « auto » : la consigne affichée est celle qu'applique la PAC. Elle n'est plus modifiable dans ce mode ; auparavant, celle du mode « normal » était modifiée sans le dire
+- **Une commande qui échoue affiche maintenant une erreur** dans Home Assistant, au lieu d'être ignorée. Dans un script ou une automatisation, cette erreur arrête les actions suivantes, sauf avec `continue_on_error: true`
+- Quand l'API Vivreco est en panne, les entités passent en « Indisponible ». Si seuls l'énergie, l'usage, l'historique d'une heure ou le statut manquent, les autres entités continuent de fonctionner
+
+### Ajouté
+- Si Vivreco refuse le mot de passe, Home Assistant propose de le ressaisir, sans supprimer l'intégration
 
 ### Corrigé
+- Token expiré : l'intégration se reconnecte et réessaie aussitôt. Auparavant, un cycle de données ou une commande était perdu
+- À la configuration, une panne du serveur Vivreco n'est plus présentée comme une erreur d'identifiants
+- Plusieurs entités (dont le climate) plantaient quand les paramètres n'avaient pas pu être lus
 - Chauffe-eau : traductions anglaises manquantes
 - Chauffe-eau : choisir le mode « auto » ne provoque plus d'erreur (`KeyError`)
 - Chauffe-eau : la consigne et ses limites suivent le mode ECS actif. Auparavant, l'entité affichait et modifiait toujours la consigne du mode « normal »
 - Chauffe-eau : changer de mode n'envoie plus de consigne. Si celle du mode choisi était absente des paramètres, la valeur minimale était envoyée à sa place
 - `aiohttp` n'est plus déclaré dans le manifest : il est fourni par Home Assistant, et hassfest refuse désormais cette déclaration
+
+### Sécurité
+- Le token de connexion n'est plus écrit dans les logs de débogage. L'email, le mot de passe et l'identifiant de la PAC y sont masqués. Si vous avez publié des logs de débogage d'une version antérieure, supprimez-les
 
 ### Tests & CI
 - Les validations hassfest et HACS ne sont plus exposées à la désactivation automatique de GitHub : leur exécution planifiée est dans un workflow séparé
