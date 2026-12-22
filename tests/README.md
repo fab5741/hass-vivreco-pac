@@ -26,6 +26,9 @@ pytest tests/test_coordinator.py
 # Tests du config flow
 pytest tests/test_config_flow.py
 
+# Tests du chauffe-eau (ballon ECS)
+pytest tests/test_water_heater.py
+
 # Tests des résistances et des sources d'énergie
 pytest tests/test_resistances_sources.py
 ```

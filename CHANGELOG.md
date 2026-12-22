@@ -8,6 +8,9 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Non publié]
 
 ### Corrigé
+- Chauffe-eau : choisir le mode « auto » ne provoque plus d'erreur (`KeyError`)
+- Chauffe-eau : la consigne et ses limites suivent le mode ECS actif. Auparavant, l'entité affichait et modifiait toujours la consigne du mode « normal »
+- Chauffe-eau : changer de mode n'envoie plus de consigne. Si celle du mode choisi était absente des paramètres, la valeur minimale était envoyée à sa place
 - `aiohttp` n'est plus déclaré dans le manifest : il est fourni par Home Assistant, et hassfest refuse désormais cette déclaration
 
 ### Tests & CI

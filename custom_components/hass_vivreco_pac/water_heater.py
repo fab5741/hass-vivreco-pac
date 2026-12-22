@@ -53,16 +53,30 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_operation_list = MODE_AMBIANCE_ECS
 
-    def __init__(self, coordinator) -> None:
-        """Init."""
-        super().__init__(coordinator)
-        self._update_temp_range(self.current_operation)
+    @property
+    def _ecs_mode(self) -> str:
+        """Mode ECS choisi dans les settings (hg, reduit, normal, auto)."""
+        mode = self.coordinator.data.get("settings", {}).get("mode_ecs/ambiance_ecs")
+        return mode if mode is not None else "normal"
 
-    def _update_temp_range(self, mode: str):
-        """Met à jour les min/max dynamiques en fonction du mode ECS."""
-        ecs_mode = mode if mode in ECS_SETPOINTS else "normal"
-        self._attr_min_temp = ECS_SETPOINTS[ecs_mode]["min"]
-        self._attr_max_temp = ECS_SETPOINTS[ecs_mode]["max"]
+    @property
+    def _setpoint(self) -> dict:
+        """Consigne (clé, min, max) du mode ECS actif.
+
+        Le mode « auto » n'a pas de consigne propre : on utilise celle du mode
+        « normal ».
+        """
+        return ECS_SETPOINTS.get(self._ecs_mode, ECS_SETPOINTS["normal"])
+
+    @property
+    def min_temp(self) -> float:
+        """Consigne minimale du mode ECS actif."""
+        return self._setpoint["min"]
+
+    @property
+    def max_temp(self) -> float:
+        """Consigne maximale du mode ECS actif."""
+        return self._setpoint["max"]
 
     @property
     def is_on(self) -> bool:
@@ -91,10 +105,8 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
 
     @property
     def native_target_temperature(self):
-        """Retourne la consigne ECS en fonction du mode actuel."""
-        mode = self.current_operation
-        key = ECS_SETPOINTS.get(mode, ECS_SETPOINTS["normal"])["key"]
-        return self.coordinator.data.get("settings", {}).get(key)
+        """Retourne la consigne du mode ECS actif."""
+        return self.coordinator.data.get("settings", {}).get(self._setpoint["key"])
 
     target_temperature = native_target_temperature
 
@@ -103,26 +115,11 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
 
-        mode = self.current_operation
-        key = ECS_SETPOINTS.get(mode, ECS_SETPOINTS["normal"])["key"]
-
-        _LOGGER.debug("Changement consigne ECS %s → %.1f °C", mode, temperature)
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={key: temperature}
+        _LOGGER.debug(
+            "Changement consigne ECS %s → %.1f °C", self._ecs_mode, temperature
         )
-        await self.coordinator.async_request_refresh()
-
-    async def async_turn_on(self):
-        """Active la production ECS."""
         await self.coordinator.api.send_command(
-            group="customer_settings", values={"auth_p/etat_glob/aut_ecs": True}
-        )
-        await self.coordinator.async_request_refresh()
-
-    async def async_turn_off(self):
-        """Désactive la production ECS."""
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"auth_p/etat_glob/aut_ecs": False}
+            group="customer_settings", values={self._setpoint["key"]: temperature}
         )
         await self.coordinator.async_request_refresh()
 
@@ -132,28 +129,22 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
             _LOGGER.warning("Mode ECS invalide: %s", operation_mode)
             return
 
-        # Récupère la consigne actuelle pour ce mode, sinon min par défaut
-        key = ECS_SETPOINTS.get(operation_mode, ECS_SETPOINTS["normal"])["key"]
-        current_temp = self.coordinator.data.get("settings", {}).get(
-            key, ECS_SETPOINTS[operation_mode]["min"]
-        )
-
+        # Le mode seul suffit : les consignes de chaque mode restent inchangées
         _LOGGER.debug("Changement mode ECS → %s", operation_mode)
         await self.coordinator.api.send_command(
             group="customer_settings",
-            values={key: current_temp, "mode_ecs/ambiance_ecs": operation_mode},
+            values={"mode_ecs/ambiance_ecs": operation_mode},
         )
         await self.coordinator.async_request_refresh()
-        self._update_temp_range(operation_mode)
 
-    async def async_turn_on(self) -> None:  # noqa: F811
+    async def async_turn_on(self, **kwargs) -> None:
         """Active l'ECS."""
         await self.coordinator.api.send_command(
             group="customer_settings", values={"auth_p/etat_glob/aut_ecs": True}
         )
         await self.coordinator.async_request_refresh()
 
-    async def async_turn_off(self) -> None:  # noqa: F811
+    async def async_turn_off(self, **kwargs) -> None:
         """Désactive l'ECS."""
         await self.coordinator.api.send_command(
             group="customer_settings", values={"auth_p/etat_glob/aut_ecs": False}
