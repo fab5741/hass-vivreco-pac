@@ -8,14 +8,13 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DOMAIN, HEATPUMP_STATUS, SENSORS
-from .coordinator import VivrecoDataUpdateCoordinator
+from .const import DOMAIN, HEATPUMP_STATES, HEATPUMP_STATUS, SENSORS
+from .coordinator import VivrecoConfigEntry, VivrecoDataUpdateCoordinator
 from .entity import VivrecoBaseEntity
 from .zone import (
     VivrecoZoneEntity,
@@ -37,26 +36,20 @@ RECENT_ENERGY_SENSOR_KEYS = (
     "raf_duration",
     "other_duration",
     "cop",
+    "cop_month",
 )
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+    hass: HomeAssistant, entry: VivrecoConfigEntry, async_add_entities
 ):
     """Initialisation de la plateforme des capteurs."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     config = coordinator.data.get("config", {})
 
-    # Vérifiez si des données sont disponibles avant de configurer les capteurs
-    if not coordinator.data or "values" not in coordinator.data:
-        _LOGGER.error("Aucune donnée disponible pour configurer les capteurs")
-        return
-
-    # Créer les capteurs à partir des données
-    sensors = []
-    for sensor_key in coordinator.data["values"]:
-        if sensor_key == "state":
-            sensors.append(VivrecoStateSensor(coordinator, sensor_key))  # noqa: PERF401
+    sensors: list[SensorEntity] = []
+    if "state" in coordinator.data["values"]:
+        sensors.append(VivrecoStateSensor(coordinator))
 
     for key, meta in SENSORS.items():
         required = meta.get("requires")
@@ -67,9 +60,7 @@ async def async_setup_entry(
             _LOGGER.debug("Sensor %s ignoré (feature %s non supportée)", key, required)
             continue
 
-        sensors.append(
-            VivrecoTemperatureSensor(coordinator, key, SensorDeviceClass.TEMPERATURE)
-        )
+        sensors.append(VivrecoTemperatureSensor(coordinator, key))
 
     if coordinator.data.get("legacy"):
         # Ancienne régulation (Comfile) : pas de détail par usage ni de COP,
@@ -148,95 +139,39 @@ def _energy_sensors(
     coordinator: VivrecoDataUpdateCoordinator, config: dict[str, bool]
 ) -> list[SensorEntity]:
     """Capteurs d'énergie, de durée et de COP de la régulation récente."""
-    sensors = []
-    if config.get("ch", False):
-        sensors.append(
-            VivrecoConsumptionSensor(
-                coordinator, "ch_wh", "ch", SensorDeviceClass.ENERGY
-            )
-        )
-
-    if config.get("ecs", False):
-        sensors.append(
-            VivrecoConsumptionSensor(
-                coordinator, "ecs_wh", "ecs", SensorDeviceClass.ENERGY
-            )
-        )
-
-    if config.get("raf", False):
-        sensors.append(
-            VivrecoConsumptionSensor(
-                coordinator, "raf_wh", "raf", SensorDeviceClass.ENERGY
-            )
-        )
-
-    # Le capteur "other" est toujours créé
-    sensors.append(
-        VivrecoConsumptionSensor(
-            coordinator, "other_wh", "other", SensorDeviceClass.ENERGY
-        )
-    )
-
-    # Capteurs de durée de fonctionnement
-    if config.get("ch", False):
-        sensors.append(VivrecoDurationSensor(coordinator, "ch_duration", "ch"))
-
-    if config.get("ecs", False):
-        sensors.append(VivrecoDurationSensor(coordinator, "ecs_duration", "ecs"))
-
-    if config.get("raf", False):
-        sensors.append(VivrecoDurationSensor(coordinator, "raf_duration", "raf"))
-
-    # Durée "other" toujours créée
-    sensors.append(VivrecoDurationSensor(coordinator, "other_duration", "other"))
-
-    # Capteur COP (Coefficient de Performance)
-    sensors.append(VivrecoCOPSensor(coordinator))
-    return sensors
+    # « other » n'est lié à aucune fonctionnalité : toujours créé
+    kinds = [
+        kind
+        for kind in ("ch", "ecs", "raf", "other")
+        if kind == "other" or config[kind]
+    ]
+    return [
+        *(VivrecoConsumptionSensor(coordinator, kind) for kind in kinds),
+        *(VivrecoDurationSensor(coordinator, kind) for kind in kinds),
+        VivrecoCOPSensor(coordinator),
+        VivrecoMonthlyCOPSensor(coordinator),
+    ]
 
 
-class VivrecoSensor(VivrecoBaseEntity, SensorEntity):
-    """Représentation d'un capteur Vivreco."""
+class VivrecoTemperatureSensor(VivrecoBaseEntity, SensorEntity):
+    """Représentation d'un capteur de température Vivreco."""
 
-    def __init__(self, coordinator, sensor_key, device_class=None) -> None:
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, sensor_key: str) -> None:
         """Initialisation du capteur."""
-
         super().__init__(coordinator)
-        self.coordinator = coordinator
         self._sensor_key = sensor_key
-        self._device_class = device_class
-        self._attr_has_entity_name = True
         self._attr_translation_key = sensor_key
         self._attr_unique_id = f"vivreco_{sensor_key}"
 
     @property
     def native_value(self):
-        """Valeur native."""
+        """Dernière température connue."""
         return self.coordinator.data["values"].get(self._sensor_key)
-
-    @property
-    def unique_id(self):
-        """Retourne l'identifiant unique du capteur."""
-        return f"vivreco_{self._sensor_key}"
-
-    @property
-    def device_class(self):
-        """Retourne la classe du capteur (température ici)."""
-        return self._device_class
-
-
-class VivrecoTemperatureSensor(VivrecoSensor):
-    """Représentation d'un capteur de température Vivreco."""
-
-    @property
-    def native_unit_of_measurement(self):
-        """Retourne l'unité de mesure (°C pour les températures)."""
-        return UnitOfTemperature.CELSIUS
-
-    @property
-    def state_class(self):
-        """TYpe mesure."""
-        return SensorStateClass.MEASUREMENT
 
 
 class VivrecoZoneTemperatureSensor(VivrecoZoneEntity, SensorEntity):
@@ -277,134 +212,94 @@ class VivrecoZoneTargetSensor(VivrecoZoneTemperatureSensor):
 class VivrecoStateSensor(VivrecoBaseEntity, SensorEntity):
     """Représentation du capteur d'état de la pompe à chaleur."""
 
-    def __init__(self, coordinator, sensor_key) -> None:
+    _attr_has_entity_name = True
+    _attr_translation_key = "state"
+    _attr_unique_id = "vivreco_state"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(HEATPUMP_STATES)
+
+    def __init__(self, coordinator) -> None:
         """Initialisation du capteur d'état."""
-
         super().__init__(coordinator)
-        self.coordinator = coordinator
-        self._sensor_key = sensor_key
-        self._attr_has_entity_name = True
-        self._attr_translation_key = sensor_key
-        self._attr_unique_id = f"vivreco_{sensor_key}"
-
-        # Déclaration comme capteur ENUM
-        self._attr_device_class = SensorDeviceClass.ENUM
-        self._attr_options = ["bt", "degi", "raf", "ecs", "arret"]
+        self._reported: set[str] = set()
 
     @property
-    def native_value(self):
-        """Retourne l'état actuel de la pompe à chaleur."""
-        return self.coordinator.data["values"].get(self._sensor_key)
+    def native_value(self) -> str | None:
+        """État actuel, inconnu si l'intégration ne connaît pas ce code.
 
-    @property
-    def unique_id(self):
-        """Retourne l'identifiant unique du capteur."""
-        return f"vivreco_{self._sensor_key}"
-
-
-class VivrecoConsumptionSensor(VivrecoSensor):
-    """Représentation d'un capteur de consommation quotidienne Vivreco."""
-
-    def __init__(self, coordinator, sensor_key, energy_type, device_class=None) -> None:
-        """Initialisation du capteur avec un nom et un type d'énergie spécifique."""
-
-        # Appel du constructeur parent
-        super().__init__(coordinator, sensor_key, device_class)
-        self.energy_type = energy_type  # Stocke le type d'énergie
-
-    @property
-    def native_unit_of_measurement(self):
-        """Retourne l'unité de mesure (kWh pour la consommation)."""
-        return UnitOfEnergy.KILO_WATT_HOUR
-
-    @property
-    def state_class(self):
-        """Type compteur cumulatif."""
-        return SensorStateClass.TOTAL_INCREASING
-
-    def get_consumption(self):
-        """Retourne la consommation pour un type d'énergie donné (ch, ecs, raf, other)."""
-        ch_consumption = None
-
-        # Vérifier que energy existe et est bien un tableau
-        energy_data = self.coordinator.data.get("energy")
-        if not energy_data or not isinstance(energy_data, list):
-            return None
-
-        for item in energy_data:
-            if item.get("name") == self.energy_type:
-                ch_consumption = item.get("y")
-                break
-
-        return ch_consumption
-
-    @property
-    def state(self):
-        """Retourne la consommation quotidienne en kWh pour le chauffage (ch)."""
-        return self.get_consumption()
-
-
-class VivrecoDurationSensor(VivrecoSensor):
-    """Représentation d'un capteur de durée de fonctionnement Vivreco."""
-
-    def __init__(self, coordinator, sensor_key, duration_type) -> None:
-        """Initialisation du capteur avec un nom et un type de durée spécifique."""
-
-        # Appel du constructeur parent
-        super().__init__(coordinator, sensor_key, SensorDeviceClass.DURATION)
-        self.duration_type = duration_type
-
-    @property
-    def native_unit_of_measurement(self):
-        """Retourne l'unité de mesure (heures pour la durée)."""
-        return UnitOfTime.HOURS
-
-    @property
-    def state_class(self):
-        """Type compteur cumulatif."""
-        return SensorStateClass.TOTAL_INCREASING
-
-    def get_duration(self):
-        """Retourne la durée de fonctionnement pour un type donné (ch, ecs, raf, other)."""
-        # Vérifier que time_values existe et est bien un tableau
-        time_data = self.coordinator.data.get("time_values")
-        if not time_data or not isinstance(time_data, list):
-            return None
-
-        for item in time_data:
-            if item.get("name") == self.duration_type:
-                return item.get("y")
-
+        Home Assistant refuse une valeur hors de la liste : le capteur resterait
+        figé sur l'ancienne.
+        """
+        state = self.coordinator.data["values"].get("state")
+        if state is None or state in HEATPUMP_STATES:
+            return state
+        if str(state) not in self._reported:
+            self._reported.add(str(state))
+            _LOGGER.warning("État de la PAC inconnu, à signaler : %s", state)
         return None
 
+
+class VivrecoCumulativeSensor(VivrecoBaseEntity, SensorEntity):
+    """Compteur cumulatif d'un usage : ch, ecs, raf ou other."""
+
+    _attr_has_entity_name = True
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    # Clé de coordinator.data et suffixe de l'identifiant
+    _data_key: str
+    _suffix: str
+
+    def __init__(self, coordinator, kind: str) -> None:
+        """Initialise le compteur de l'usage choisi."""
+        super().__init__(coordinator)
+        self._kind = kind
+        self._attr_translation_key = f"{kind}_{self._suffix}"
+        self._attr_unique_id = f"vivreco_{kind}_{self._suffix}"
+
     @property
-    def state(self):
-        """Retourne la durée totale de fonctionnement en heures."""
-        return self.get_duration()
+    def native_value(self) -> float | None:
+        """Cumul de cet usage, ou None s'il est absent."""
+        items = self.coordinator.data.get(self._data_key)
+        if not isinstance(items, list):
+            return None
+        for item in items:
+            if item.get("name") == self._kind:
+                return item.get("y")
+        return None
+
+
+class VivrecoConsumptionSensor(VivrecoCumulativeSensor):
+    """Consommation d'un usage."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _data_key = "energy"
+    _suffix = "wh"
+
+
+class VivrecoDurationSensor(VivrecoCumulativeSensor):
+    """Durée de fonctionnement d'un usage."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _data_key = "time_values"
+    _suffix = "duration"
 
 
 class VivrecoCOPSensor(VivrecoBaseEntity, SensorEntity):
-    """Représentation du capteur COP (Coefficient de Performance) Vivreco."""
+    """COP (Coefficient de Performance) du jour."""
 
-    def __init__(self, coordinator) -> None:
-        """Initialisation du capteur COP."""
-
-        super().__init__(coordinator)
-        self.coordinator = coordinator
-        self._attr_has_entity_name = True
-        self._attr_translation_key = "cop"
-        self._attr_unique_id = "vivreco_cop"
-        self._attr_device_class = SensorDeviceClass.POWER_FACTOR
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_native_unit_of_measurement = None
-        self._attr_suggested_display_precision = 1
+    _attr_has_entity_name = True
+    _attr_translation_key = "cop"
+    _attr_unique_id = "vivreco_cop"
+    _attr_device_class = SensorDeviceClass.POWER_FACTOR
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _period = "d"
 
     @property
-    def native_value(self):
-        """Retourne le COP actuel (du jour)."""
-        cop_data = self.coordinator.data.get("cop", {})
-        # Retourne le COP du jour (d), sinon du mois (m), sinon None
-        return cop_data.get("d") or cop_data.get("m")
+    def native_value(self) -> float | None:
+        """COP de la période ; 0 signifie que la PAC n'a pas tourné."""
+        return self.coordinator.data["cop"].get(self._period) or None
 
     @property
     def extra_state_attributes(self):
@@ -425,21 +320,29 @@ class VivrecoCOPSensor(VivrecoBaseEntity, SensorEntity):
         }
 
 
+class VivrecoMonthlyCOPSensor(VivrecoCOPSensor):
+    """COP du mois en cours."""
+
+    _attr_translation_key = "cop_month"
+    _attr_unique_id = "vivreco_cop_month"
+    _period = "m"
+
+    @property
+    def extra_state_attributes(self) -> None:
+        """Aucun : l'historique est déjà sur le COP du jour."""
+        return
+
+
 class VivrecoHumiditySensor(VivrecoBaseEntity, SensorEntity):
     """Représentation du capteur d'humidité intérieure Vivreco."""
 
-    def __init__(self, coordinator) -> None:
-        """Initialisation du capteur d'humidité intérieure."""
-
-        super().__init__(coordinator)
-        self.coordinator = coordinator
-        self._attr_has_entity_name = True
-        self._attr_translation_key = "indoor_humidity"
-        self._attr_unique_id = "vivreco_humidity"
-        self._attr_device_class = SensorDeviceClass.HUMIDITY
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_native_unit_of_measurement = PERCENTAGE
-        self._attr_suggested_display_precision = 1
+    _attr_has_entity_name = True
+    _attr_translation_key = "indoor_humidity"
+    _attr_unique_id = "vivreco_humidity"
+    _attr_device_class = SensorDeviceClass.HUMIDITY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_suggested_display_precision = 1
 
     @property
     def native_value(self):
@@ -450,18 +353,12 @@ class VivrecoHumiditySensor(VivrecoBaseEntity, SensorEntity):
 class VivrecoUsageSensor(VivrecoBaseEntity, SensorEntity):
     """Représentation du capteur d'utilisation (Usage) Vivreco."""
 
-    def __init__(self, coordinator) -> None:
-        """Initialisation du capteur Usage."""
-
-        super().__init__(coordinator)
-        self.coordinator = coordinator
-        self._attr_has_entity_name = True
-        self._attr_translation_key = "usage"
-        self._attr_unique_id = "vivreco_usage"
-        self._attr_device_class = None
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_native_unit_of_measurement = PERCENTAGE
-        self._attr_suggested_display_precision = 2
+    _attr_has_entity_name = True
+    _attr_translation_key = "usage"
+    _attr_unique_id = "vivreco_usage"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_suggested_display_precision = 2
 
     @property
     def native_value(self):
@@ -488,19 +385,13 @@ class VivrecoUsageSensor(VivrecoBaseEntity, SensorEntity):
 class VivrecoConnectionRateSensor(VivrecoBaseEntity, SensorEntity):
     """Représentation du capteur de taux de connexion Vivreco."""
 
-    def __init__(self, coordinator) -> None:
-        """Initialisation du capteur de taux de connexion."""
-
-        super().__init__(coordinator)
-        self.coordinator = coordinator
-        self._available_when_disconnected = True
-        self._attr_has_entity_name = True
-        self._attr_translation_key = "connection_rate"
-        self._attr_unique_id = "vivreco_connection_rate"
-        self._attr_device_class = None
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_native_unit_of_measurement = PERCENTAGE
-        self._attr_suggested_display_precision = 2
+    _available_when_disconnected = True
+    _attr_has_entity_name = True
+    _attr_translation_key = "connection_rate"
+    _attr_unique_id = "vivreco_connection_rate"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_suggested_display_precision = 2
 
     @property
     def native_value(self):

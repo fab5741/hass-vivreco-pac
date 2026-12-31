@@ -26,12 +26,15 @@ async def test_login_success(mock_aiohttp_session, mock_api_responses, mock_resp
     mock_aiohttp_session.post.assert_called_once()
 
 
+@pytest.mark.parametrize("status", [401, 403])
 @pytest.mark.asyncio
-async def test_login_failure_invalid_credentials(mock_aiohttp_session, mock_response):
+async def test_login_failure_invalid_credentials(
+    mock_aiohttp_session, mock_response, status
+):
     """Test de connexion échouée avec identifiants invalides."""
     api = VivrecoApiClient("test@example.com", "wrong", mock_aiohttp_session)
 
-    response = mock_response(401, {})
+    response = mock_response(status, {})
     mock_aiohttp_session.post = MagicMock(return_value=response)
 
     with pytest.raises(VivrecoAuthError):
@@ -51,12 +54,12 @@ async def test_login_network_error(mock_aiohttp_session):
         await api.login()
 
 
-@pytest.mark.parametrize("status", [403, 500, 503])
+@pytest.mark.parametrize("status", [429, 500, 503])
 @pytest.mark.asyncio
 async def test_login_server_error_is_not_auth_error(
     mock_aiohttp_session, mock_response, status
 ):
-    """Seul un 401 met en cause les identifiants."""
+    """Une panne du serveur ne met pas en cause les identifiants."""
     api = VivrecoApiClient("test@example.com", "password", mock_aiohttp_session)
     mock_aiohttp_session.post = MagicMock(return_value=mock_response(status, {}))
 

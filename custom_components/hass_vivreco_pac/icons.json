@@ -17,6 +17,59 @@
       },
       "res_ecs": {
         "default": "mdi:heating-coil"
+      },
+      "mode_appoint_elec": {
+        "default": "mdi:flash"
+      },
+      "mode_ch": {
+        "default": "mdi:fire"
+      },
+      "mode_ecs": {
+        "default": "mdi:shower"
+      },
+      "mode_raf": {
+        "default": "mdi:snowflake"
+      },
+      "source_bt_pac": {
+        "default": "mdi:heat-pump"
+      },
+      "source_bt_res": {
+        "default": "mdi:flash"
+      },
+      "source_ecs_pac": {
+        "default": "mdi:heat-pump"
+      },
+      "source_ecs_res": {
+        "default": "mdi:flash"
+      },
+      "comp_one": {
+        "default": "mdi:engine-outline"
+      }
+    },
+    "switch": {
+      "mode_appoint_elec": {
+        "default": "mdi:flash"
+      },
+      "mode_ch": {
+        "default": "mdi:fire"
+      },
+      "mode_ecs": {
+        "default": "mdi:shower"
+      },
+      "mode_raf": {
+        "default": "mdi:snowflake"
+      },
+      "source_bt_pac": {
+        "default": "mdi:heat-pump"
+      },
+      "source_bt_res": {
+        "default": "mdi:flash"
+      },
+      "source_ecs_pac": {
+        "default": "mdi:heat-pump"
+      },
+      "source_ecs_res": {
+        "default": "mdi:flash"
       }
     }
   }

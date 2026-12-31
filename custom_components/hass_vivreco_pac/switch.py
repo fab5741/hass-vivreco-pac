@@ -3,48 +3,29 @@
 import logging
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, MODE, MODE_ICON_MAPPING, SOURCE
+from .const import DOMAIN, MODE, SOURCE
+from .coordinator import VivrecoConfigEntry
 from .entity import VivrecoBaseEntity
-from .zone import has_zone_settings
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: VivrecoConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ):
     """Set up Vivreco PAC switches based on config entry."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
-    config = coordinator.data.get("config", {})
-
-    switches = []
-    for key, name in MODE.items():
-        supported = False
-        if key == "auth_p/etat_glob/aut_app_elec":
-            supported = config.get("app_elec", False)
-        elif key == "auth_p/etat_glob/aut_ch":
-            supported = config.get("ch", False)
-        elif key == "auth_p/etat_glob/aut_ecs":
-            supported = config.get("ecs", False)
-        elif key == "auth_p/etat_glob/aut_raf":
-            supported = config.get("raf", False)
-
-        if supported:
-            switches.append(VivrecoSwitch(coordinator, key, name))
-
+    coordinator = entry.runtime_data
     settings = coordinator.data.get("settings", {})
-    switches.extend(
+    switches = [
         VivrecoSwitch(coordinator, key, name)
-        for key, name in SOURCE.items()
+        for key, name in (MODE | SOURCE).items()
         if key in settings
-    )
-
+    ]
     async_add_entities(switches)
 
 
@@ -58,7 +39,6 @@ class VivrecoSwitch(VivrecoBaseEntity, SwitchEntity):
         self._attr_has_entity_name = True
         self._attr_translation_key = name
         self._attr_unique_id = f"{DOMAIN}_{key}"
-        self._attr_icon = MODE_ICON_MAPPING.get(name)
 
     @property
     def is_on(self) -> bool:
@@ -67,29 +47,23 @@ class VivrecoSwitch(VivrecoBaseEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs) -> None:
         """Allume le switch via l’API."""
-        # Récupérer tous les settings actuels (l’API exige un payload complet)
-        current_settings = dict(self.coordinator.data.get("settings", {}))
-
-        # Avec plusieurs zones, les relire d'abord : renvoyer d'anciennes valeurs
-        # annulerait un changement récent fait sur une autre zone. Une zone dont la
-        # sonde est muette n'est plus dans config["zones"], mais reste envoyée
-        if has_zone_settings(current_settings):
-            current_settings.update(await self.coordinator.async_read_settings())
-
-        # Appliquer les modifications
-        current_settings[self._key] = True
-
-        # Logiques exclusives
+        # Seulement ce qui change : renvoyer tous les réglages annulerait un
+        # changement fait ailleurs depuis la dernière lecture
+        companions = {}
         if self._key == "auth_p/etat_glob/aut_raf":
-            current_settings["auth_p/etat_glob/aut_ch"] = False
-            # valeur pour mode_raf (toujours "normal")
-            current_settings["mode_zone_p/ambiance"] = "normal"
+            companions = {
+                "auth_p/etat_glob/aut_ch": False,
+                # Seul mode possible en rafraîchissement
+                "mode_zone_p/ambiance": "normal",
+            }
+        elif self._key == "auth_p/etat_glob/aut_ch":
+            settings = self.coordinator.data.get("settings", {})
+            companions = {
+                "auth_p/etat_glob/aut_raf": False,
+                "mode_zone_p/ambiance": settings.get("mode_zone_p/ambiance"),
+            }
 
-        if self._key == "auth_p/etat_glob/aut_ch":
-            current_settings["auth_p/etat_glob/aut_raf"] = False
-            # mode_zone_p/ambiance déjà dans current_settings
-
-        await self._send_command(current_settings)
+        await self._send_command({self._key: True, **self._known_values(companions)})
 
     async def async_turn_off(self, **kwargs) -> None:
         """Éteint le switch via l’API."""

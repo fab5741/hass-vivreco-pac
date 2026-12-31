@@ -9,14 +9,29 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Ajouté
 - Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat avec marche/arrêt, température mesurée, consigne en cours, consignes Normal et Réduit. Le sélecteur de mode, en double avec le thermostat, est désactivé par défaut. (#26)
+- Thermostat principal : action en cours (chauffe, rafraîchit, dégivre, au repos), et services `climate.turn_on` / `climate.turn_off`. Rallumer reprend le dernier mode utilisé
+- Capteur « COP du mois »
+- Bouton « Télécharger les diagnostics », sans donnée sensible, à joindre à une issue
+- Compte avec plusieurs PAC : le choix est proposé à l'ajout de l'intégration. Une installation existante garde la première et le signale dans les logs
 
 ### Modifié
+- ⚠️ Home Assistant 2026.2 ou plus récent est demandé par HACS
+- ⚠️ **Le capteur COP n'affiche plus que celui du jour** : il est « Inconnu » tant que la PAC n'a pas de COP du jour. Il affichait alors celui du mois, sans le dire
+- Les données facultatives sont lues en même temps, et une commande ne relit que les états et les réglages
+- Un appel à Vivreco est abandonné après 30 secondes, au lieu de 5 minutes
 - Thermostat principal : le mode « auto » peut être choisi, comme dans le sélecteur de mode. Y changer la consigne affiche maintenant une erreur, au lieu d'être ignoré : la PAC la choisit selon son programme
 
 ### Corrigé
 - Scènes Home Assistant : la consigne d'un thermostat est rétablie dans le mode de la scène. Auparavant, celle du mode alors actif était modifiée, et une scène enregistrée en mode « auto » échouait
 - Changer de mode puis de consigne en quelques secondes, dans un script par exemple, ne modifie plus la consigne de l'ancien mode (thermostat et chauffe-eau)
-- PAC à plusieurs zones : allumer un interrupteur (chauffage, ECS, source d'énergie…) relit d'abord les réglages. Auparavant, d'anciennes valeurs étaient renvoyées, ce qui pouvait annuler un changement récent
+- Mot de passe refusé par Vivreco (réponse 403) : Home Assistant le signale et propose de le ressaisir, au lieu d'annoncer une panne
+- Allumer un interrupteur (chauffage, ECS, source d'énergie…) n'envoie que ce réglage. Auparavant, tous les réglages étaient renvoyés, ce qui pouvait annuler un changement fait sur le site ou l'application Vivreco
+- PAC sans rafraîchissement : le réglage du rafraîchissement, qu'elle ne connaît pas, ne lui est plus envoyé. C'est une cause possible de l'erreur 400 à l'activation du chauffage (#13)
+- Thermostat principal : `hvac_mode` donné avec la consigne (`climate.set_temperature`) n'est plus ignoré
+- Consommations et durées : changer l'unité convertit maintenant la valeur
+- Les consignes ECS passent en « Indisponible » comme les autres quand la PAC est déconnectée ou l'API en panne
+- Une ligne incomplète dans la répartition d'usage ne rend plus toutes les entités indisponibles
+- Un état de PAC inconnu affiche « Inconnu » et est signalé dans les logs, au lieu de figer le capteur
 
 ## [2.4.0] - 2026-12-22
 

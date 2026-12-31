@@ -16,6 +16,13 @@
                 "data": {
                     "password": "Password"
                 }
+            },
+            "heatpump": {
+                "title": "Choose the heat pump",
+                "description": "This account has several heat pumps. Choose the one to add.",
+                "data": {
+                    "hp_id": "Heat pump number"
+                }
             }
         },
         "error": {
@@ -323,6 +330,9 @@
             },
             "zone_target": {
                 "name": "Zone {zone} setpoint"
+            },
+            "cop_month": {
+                "name": "COP this month"
             }
         },
         "water_heater": {
@@ -350,6 +360,9 @@
         },
         "zone_not_supplied": {
             "message": "The heat pump is off, or this zone has no cooling, so the zone cannot be turned on. Select heating on the main thermostat first."
+        },
+        "hvac_mode_not_supported": {
+            "message": "This heat pump does not support this mode."
         }
     }
 }

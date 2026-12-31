@@ -348,7 +348,7 @@ async def test_zone_detected_after_startup(
 async def test_main_switch_keeps_recent_zone_change(
     hass, entry, server, mock_api_responses  # noqa: F811
 ):
-    """Un interrupteur général envoie tout, avec les réglages relus à l'instant."""
+    """Un interrupteur général ne renvoie aucun réglage des zones."""
     _add_zone(mock_api_responses, "z1")
     await _setup(hass, entry)
     settings = mock_api_responses["settings"]["values"]["values"]
@@ -357,8 +357,8 @@ async def test_main_switch_keeps_recent_zone_change(
     await _switch_on(hass)
 
     assert server.commands[0]["values"] == {
-        **settings,
-        "auth_p/etat_glob/aut_raf": False,
+        "auth_p/etat_glob/aut_ch": True,
+        "mode_zone_p/ambiance": "normal",
     }
 
 

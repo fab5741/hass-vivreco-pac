@@ -22,6 +22,7 @@ Cette intégration récupère les données de fonctionnement et de température 
 - ⏱️ Durées de fonctionnement cumulées
 - 📈 **COP (Coefficient de Performance)** avec historique
   - Mesure l'efficacité énergétique de votre PAC
+  - Un capteur pour le jour et un pour le mois
   - Historique par jour, semaine, mois, année
 
 ### Ancienne régulation (Comfile, écran bleu)
@@ -33,7 +34,7 @@ Ces PAC ne remontent ni le détail par usage ni le COP. L'intégration le détec
 Les valeurs par période (jour, semaine, mois, année) sont disponibles en attributs.
 
 ### Contrôles
-- ⚙️ Entité **Climate** pour chauffage/rafraîchissement
+- ⚙️ Entité **Climate** pour chauffage/rafraîchissement, avec l'action en cours
 - 🏘️ **Zones secondaires** : un thermostat par zone (marche/arrêt, modes automatique, normal et réduit), avec ses capteurs et ses consignes. Dans un script, choisissez le mode **avant** la consigne : elle s'applique au mode actif
 - 🚿 Entité **Water Heater** pour ballon ECS
 - 🔘 **Switches** pour activer/désactiver modes (ch, raf, ecs, appoint électrique)
@@ -49,6 +50,8 @@ Les valeurs par période (jour, semaine, mois, année) sont disponibles en attri
 - ⚠️ Binary sensors pour états on/off
 
 ## 📦 Installation
+
+Home Assistant 2026.2 ou plus récent.
 
 ### Via HACS (recommandé)
 
@@ -75,7 +78,7 @@ Les valeurs par période (jour, semaine, mois, année) sont disponibles en attri
    - Mot de passe
    - Fréquence de mise à jour (5 minutes par défaut)
 
-L'intégration valide vos identifiants avant de créer l'entrée.
+L'intégration valide vos identifiants avant de créer l'entrée. Si votre compte a plusieurs PAC, elle demande laquelle ajouter.
 
 ### Modifier les paramètres
 
@@ -155,7 +158,7 @@ cards:
 Ce projet utilise des outils modernes pour garantir la qualité du code :
 
 ### Qualité et tests ✅
-- **66 tests unitaires** avec pytest (API, Coordinateur, Config Flow, ancienne régulation, résistances et sources d'énergie)
+- **Tests unitaires et de bout en bout** avec pytest (API, coordinateur, configuration, thermostats, zones, scènes, ancienne régulation)
 - **GitHub Actions** pour CI/CD (tests automatiques sur Python 3.13 & 3.14)
 - **Pre-commit hooks** pour validation automatique du code
 - **Linting** avec Ruff, Black, et isort
@@ -193,14 +196,17 @@ custom_components/hass_vivreco_pac/
 ├── coordinator.py       # Coordinateur de données
 ├── config_flow.py       # Flux de configuration
 ├── const.py             # Constantes
+├── diagnostics.py       # Diagnostics téléchargeables
 ├── entity.py            # Classe de base des entités
 ├── binary_sensor.py     # Capteurs binaires
 ├── climate.py           # Entité Climate
 ├── number.py            # Entités Number
+├── scene_restore.py     # Restauration des thermostats par les scènes
 ├── select.py            # Entités Select
 ├── sensor.py            # Capteurs
 ├── switch.py            # Switches
-└── water_heater.py      # Entité Water Heater
+├── water_heater.py      # Entité Water Heater
+└── zone.py              # Zones de chauffage secondaires
 ```
 
 ## 📝 Changelog
@@ -219,6 +225,7 @@ Si vous rencontrez un problème :
 3. Créez une nouvelle issue avec :
    - Version de Home Assistant
    - Version de l'intégration
+   - Fichier de diagnostics (**Vivreco PAC** > ⋮ > **Télécharger les diagnostics**)
    - Logs détaillés
 
 ## ⚖️ License

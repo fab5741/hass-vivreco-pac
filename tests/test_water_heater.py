@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.exceptions import ServiceValidationError
 
-from custom_components.hass_vivreco_pac.const import DOMAIN, ECS_SETPOINTS
+from custom_components.hass_vivreco_pac.const import ECS_SETPOINTS
 from custom_components.hass_vivreco_pac.coordinator import VivrecoDataUpdateCoordinator
 from custom_components.hass_vivreco_pac.water_heater import VivrecoWaterHeater
 
@@ -16,8 +16,9 @@ MODE_KEY = "mode_ecs/ambiance_ecs"
 async def water_heater(hass, mock_vivreco_api):
     """Chauffe-eau en mode « réduit », avec une consigne distincte par mode."""
     mock_vivreco_api.send_command = AsyncMock(return_value={})
-    hass.data[DOMAIN] = {"api": mock_vivreco_api}
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
+    coordinator = VivrecoDataUpdateCoordinator(
+        hass, mock_vivreco_api, update_interval=5
+    )
     coordinator.async_request_refresh = AsyncMock()
     coordinator.data = {
         "values": {"t_ecs": 48.0, "state": "arret", "cons_t_ecs": 42.0},

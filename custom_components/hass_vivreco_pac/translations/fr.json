@@ -16,6 +16,13 @@
                 "data": {
                     "password": "Mot de passe"
                 }
+            },
+            "heatpump": {
+                "title": "Choix de la PAC",
+                "description": "Ce compte a plusieurs PAC. Choisissez celle à ajouter.",
+                "data": {
+                    "hp_id": "Numéro de la PAC"
+                }
             }
         },
         "error": {
@@ -323,6 +330,9 @@
             },
             "zone_target": {
                 "name": "Consigne zone {zone}"
+            },
+            "cop_month": {
+                "name": "COP du mois"
             }
         },
         "water_heater": {
@@ -350,6 +360,9 @@
         },
         "zone_not_supplied": {
             "message": "La PAC est arrêtée, ou cette zone n'a pas de rafraîchissement : elle ne peut pas être allumée. Choisissez d'abord le chauffage sur le thermostat principal."
+        },
+        "hvac_mode_not_supported": {
+            "message": "Cette PAC ne propose pas ce mode."
         }
     }
 }
