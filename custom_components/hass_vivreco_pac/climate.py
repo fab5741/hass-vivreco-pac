@@ -15,12 +15,14 @@ from homeassistant.exceptions import ServiceValidationError
 from .const import (
     CHAUFFAGE_SETPOINTS,
     DOMAIN,
+    MODE_AMBIANCE_ZONE_PRINCIPALE,
     ZONE_MAX_TEMP,
     ZONE_MIN_TEMP,
     ZONE_MODES,
     ZONE_SETPOINT_MODES,
 )
 from .entity import VivrecoBaseEntity
+from .scene_restore import SceneSetpointMixin
 from .zone import (
     VivrecoZoneEntity,
     async_add_zone_entities,
@@ -53,7 +55,7 @@ async def async_setup_entry(
     )
 
 
-class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
+class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
     """Représentation de la PAC Vivreco en tant qu’entité Climate."""
 
     _attr_has_entity_name = True
@@ -136,8 +138,8 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
 
     @property
     def preset_modes(self) -> list[str]:
-        """Retourne la liste des presets disponibles (hg, réduit, confort, normal)."""
-        return list(CHAUFFAGE_SETPOINTS.keys())
+        """Retourne la liste des presets disponibles, « auto » compris."""
+        return [*CHAUFFAGE_SETPOINTS, "auto"]
 
     @property
     def preset_mode(self) -> str:
@@ -151,13 +153,18 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
         if preset_mode is None:
             preset_mode = "normal"
 
-        if preset_mode not in CHAUFFAGE_SETPOINTS:
+        if preset_mode not in MODE_AMBIANCE_ZONE_PRINCIPALE:
             _LOGGER.warning("Preset invalide : %s", preset_mode)
             return
 
         await self.coordinator.api.send_command(
             group="customer_settings",
-            values={"mode_zone_p/ambiance": preset_mode},
+            values={
+                "mode_zone_p/ambiance": preset_mode,
+                **self._take_scene_values(
+                    CHAUFFAGE_SETPOINTS.get(preset_mode, {}).get("key")
+                ),
+            },
         )
         await self.coordinator.async_request_refresh()
 
@@ -169,7 +176,11 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
         preset = self.preset_mode
         key = CHAUFFAGE_SETPOINTS.get(preset, {}).get("key")
 
-        if value is None or key is None:
+        if value is None:
+            return
+        settings = self.coordinator.data.get("settings", {})
+        self._remember_scene_setpoint(value, key, settings.get(key))
+        if key is None:
             return
 
         _LOGGER.debug("Mise à jour consigne %s -> %s°C", preset, value)
@@ -213,7 +224,7 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
         await self.coordinator.async_request_refresh()
 
 
-class VivrecoZoneClimate(VivrecoZoneEntity, ClimateEntity):
+class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
     """Thermostat d'une zone secondaire.
 
     Il allume ou arrête la zone. Le choix entre chauffage et rafraîchissement
@@ -306,16 +317,30 @@ class VivrecoZoneClimate(VivrecoZoneEntity, ClimateEntity):
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Change le mode de la zone, et l'allume si elle est arrêtée."""
-        await self._start(preset_mode)
+        key = (
+            zone_setpoint_key(self._zone, preset_mode)
+            if preset_mode in ZONE_SETPOINT_MODES
+            else None
+        )
+        await self._start(preset_mode, self._take_scene_values(key))
 
     async def async_set_temperature(self, **kwargs) -> None:
         """Change la consigne du mode actif de la zone."""
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
         mode = self._zone_mode
-        if not self._is_on or mode not in ZONE_SETPOINT_MODES:
+        key = (
+            zone_setpoint_key(self._zone, mode)
+            if self._is_on and mode in ZONE_SETPOINT_MODES
+            else None
+        )
+        self._remember_scene_setpoint(temperature, key, self._settings.get(key))
+        if key is None:
+            if self._in_scene:
+                # Le mode de la scène arrive ensuite, avec sa consigne
+                return
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="zone_setpoint_read_only",
             )
-        await self._send({zone_setpoint_key(self._zone, mode): temperature})
+        await self._send({key: temperature})

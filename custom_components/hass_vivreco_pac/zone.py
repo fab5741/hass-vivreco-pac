@@ -194,11 +194,17 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
         """Consigne appliquée par la PAC, qui renvoie 0 si la zone est arrêtée."""
         return self.coordinator.data["values"].get(zone_target_key(self._zone)) or None
 
-    async def _start(self, mode: str) -> None:
+    async def _start(
+        self, mode: str, setpoints: dict[str, float] | None = None
+    ) -> None:
         """Allume la zone dans le mode choisi.
 
         Comme sur Vivreco WebControl, une zone allumée a toujours un mode et une
         zone arrêtée n'en a aucun : les deux sont envoyés ensemble.
+
+        Args:
+            mode: Mode à activer.
+            setpoints: Consignes à envoyer dans la même commande.
 
         Raises:
             ServiceValidationError: PAC arrêtée, ou circuit absent de la zone.
@@ -208,7 +214,11 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
                 translation_domain=DOMAIN, translation_key="zone_not_supplied"
             )
         await self._send(
-            {**self._auth_values(True), **zone_mode_values(self._zone, mode)}
+            {
+                **self._auth_values(True),
+                **zone_mode_values(self._zone, mode),
+                **(setpoints or {}),
+            }
         )
 
     async def _stop(self) -> None:
