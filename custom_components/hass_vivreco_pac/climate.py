@@ -25,7 +25,6 @@ from .zone import (
     VivrecoZoneEntity,
     async_add_zone_entities,
     zone_setpoint_key,
-    zone_temperature_key,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -236,7 +235,7 @@ class VivrecoZoneClimate(VivrecoZoneEntity, ClimateEntity):
     @property
     def native_current_temperature(self) -> float | None:
         """Température mesurée dans la zone."""
-        return self.coordinator.data["values"].get(zone_temperature_key(self._zone))
+        return self._measured_temperature
 
     current_temperature = native_current_temperature
 
@@ -283,6 +282,12 @@ class VivrecoZoneClimate(VivrecoZoneEntity, ClimateEntity):
         """Allume ou arrête la zone, sans changer le mode de la PAC."""
         if hvac_mode == HVACMode.OFF:
             await self._stop()
+        elif self._is_on:
+            # Déjà allumée : renvoyer le mode annulerait un changement fait
+            # ailleurs depuis la dernière lecture
+            await self._send(self._auth_values(True))
+        elif self._circuit == "raf":
+            await self._start("normal")
         else:
             await self._start(self._zone_mode or "normal")
 
@@ -296,7 +301,8 @@ class VivrecoZoneClimate(VivrecoZoneEntity, ClimateEntity):
     @property
     def preset_mode(self) -> str | None:
         """Mode actif de la zone, ou None si elle est arrêtée."""
-        return self._zone_mode if self._is_on else None
+        mode = self._zone_mode
+        return mode if self._is_on and mode in self.preset_modes else None
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Change le mode de la zone, et l'allume si elle est arrêtée."""

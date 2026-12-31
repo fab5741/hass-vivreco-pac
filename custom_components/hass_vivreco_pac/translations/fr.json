@@ -344,6 +344,9 @@
         },
         "zone_setpoint_read_only": {
             "message": "Cette zone est arrêtée ou en mode automatique : sa consigne n'est pas modifiable ici. Choisissez d'abord le mode normal ou réduit, ou modifiez la consigne du mode voulu."
+        },
+        "zone_not_supplied": {
+            "message": "La PAC est arrêtée, ou cette zone n'a pas de rafraîchissement : elle ne peut pas être allumée. Choisissez d'abord le chauffage sur le thermostat principal."
         }
     }
 }

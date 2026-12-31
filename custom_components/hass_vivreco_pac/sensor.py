@@ -255,7 +255,7 @@ class VivrecoZoneTemperatureSensor(VivrecoZoneEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         """Dernière température mesurée."""
-        return self.coordinator.data["values"].get(zone_temperature_key(self._zone))
+        return self._measured_temperature
 
 
 class VivrecoZoneTargetSensor(VivrecoZoneTemperatureSensor):

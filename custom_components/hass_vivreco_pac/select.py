@@ -150,8 +150,8 @@ class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
 
     @property
     def available(self) -> bool:
-        """Indisponible en rafraîchissement, où seul « normal » existe."""
-        return super().available and not self._settings.get("auth_p/etat_glob/aut_raf")
+        """Disponible en chauffage : ailleurs, il n'y a pas de mode à choisir."""
+        return super().available and self._circuit == "ch"
 
     async def async_select_option(self, option: str) -> None:
         """Change le mode de la zone, et l'allume si elle est arrêtée."""

@@ -1,24 +1,16 @@
 """Zones de chauffage secondaires : clés de l'API et entité de base."""
 
-import re
 from collections.abc import Callable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import SECONDARY_ZONES, ZONE_MODES
+from .const import DOMAIN, SECONDARY_ZONES, ZONE_MODES
 from .entity import VivrecoBaseEntity
-
-# Réglages propres à une zone secondaire dans customer_settings
-_ZONE_SETTING = re.compile(r"^consigne_z\d+/|_zone/z\d+$")
-
-
-def is_zone_setting(key: str) -> bool:
-    """Indique si un réglage appartient à une zone secondaire."""
-    return _ZONE_SETTING.search(key) is not None
 
 
 def zone_temperature_key(zone: str) -> str:
@@ -49,6 +41,12 @@ def zone_auth_key(zone: str, circuit: str) -> str:
         circuit: "ch" (chauffage) ou "raf" (rafraîchissement).
     """
     return f"auth_zone/aut_{circuit}_zone/{zone}"
+
+
+def zone_auth_keys(settings: dict[str, Any], zone: str) -> list[str]:
+    """Clés de marche/arrêt que la PAC expose pour la zone."""
+    keys = (zone_auth_key(zone, circuit) for circuit in ("ch", "raf"))
+    return [key for key in keys if key in settings]
 
 
 def detect_zones(values: dict[str, Any], settings: dict[str, Any]) -> list[str]:
@@ -83,13 +81,19 @@ def read_zone_mode(settings: dict[str, Any], zone: str) -> str | None:
 def active_circuit(settings: dict[str, Any], zone: str) -> str | None:
     """Circuit de la PAC en marche et disponible dans la zone.
 
+    Si la PAC n'expose aucune clé de marche/arrêt pour la zone, celle-ci est
+    supposée suivre le circuit en marche.
+
     Returns:
         "ch", "raf", ou None si la PAC est arrêtée ou si la zone n'a pas ce
         circuit (zone sans rafraîchissement, par exemple).
     """
+    auth_keys = zone_auth_keys(settings, zone)
     for circuit in ("ch", "raf"):
         if settings.get(f"auth_p/etat_glob/aut_{circuit}"):
-            return circuit if zone_auth_key(zone, circuit) in settings else None
+            if not auth_keys or zone_auth_key(zone, circuit) in auth_keys:
+                return circuit
+            return None
     return None
 
 
@@ -164,13 +168,26 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
     @property
     def _is_on(self) -> bool:
         """Indique si la zone est allumée et la PAC en marche."""
-        return self._circuit is not None and bool(
-            self._settings.get(zone_auth_key(self._zone, self._circuit))
+        if self._circuit is None:
+            return False
+        # Sans clé de marche/arrêt, une zone allumée se reconnaît à son mode
+        return bool(
+            self._settings.get(
+                zone_auth_key(self._zone, self._circuit), self._zone_mode is not None
+            )
         )
 
     @property
     def _zone_mode(self) -> str | None:
         return read_zone_mode(self._settings, self._zone)
+
+    @property
+    def _measured_temperature(self) -> float | None:
+        """Température de la zone ; 0 signale une sonde absente, comme au départ."""
+        return (
+            self.coordinator.data["values"].get(zone_temperature_key(self._zone))
+            or None
+        )
 
     @property
     def _applied_setpoint(self) -> float | None:
@@ -182,26 +199,48 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
 
         Comme sur Vivreco WebControl, une zone allumée a toujours un mode et une
         zone arrêtée n'en a aucun : les deux sont envoyés ensemble.
+
+        Raises:
+            ServiceValidationError: PAC arrêtée, ou circuit absent de la zone.
         """
+        if self._circuit is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="zone_not_supplied"
+            )
         await self._send(
-            {
-                zone_auth_key(self._zone, self._circuit or "ch"): True,
-                **zone_mode_values(self._zone, mode),
-            }
+            {**self._auth_values(True), **zone_mode_values(self._zone, mode)}
         )
 
     async def _stop(self) -> None:
-        """Arrête la zone, sans toucher au reste de la PAC."""
+        """Arrête la zone, sans toucher au reste de la PAC.
+
+        Les modes sont communs au chauffage et au rafraîchissement : les deux
+        sont arrêtés, sinon la zone repartirait sans mode au changement de saison.
+        """
         await self._send(
             {
-                zone_auth_key(self._zone, self._circuit or "ch"): False,
+                **dict.fromkeys(zone_auth_keys(self._settings, self._zone), False),
                 **{zone_mode_key(self._zone, mode): False for mode in ZONE_MODES},
             }
         )
 
+    def _auth_values(self, value: bool) -> dict[str, bool]:
+        """Marche/arrêt du circuit actif, si la PAC expose cette clé."""
+        key = zone_auth_key(self._zone, self._circuit)
+        return {key: value} if key in self._settings else {}
+
     async def _send(self, values: dict[str, Any]) -> None:
-        """Envoie une commande puis relit les données."""
+        """Envoie une commande puis relit les données.
+
+        Les valeurs acceptées sont appliquées tout de suite : la relecture peut
+        être différée de plusieurs secondes, et la commande suivante (changer de
+        mode puis de consigne) se baserait sur l'ancien mode.
+        """
+        if not values:
+            return
         await self.coordinator.api.send_command(
             group="customer_settings", values=values
         )
+        self.coordinator.data["settings"].update(values)
+        self.coordinator.async_update_listeners()
         await self.coordinator.async_request_refresh()

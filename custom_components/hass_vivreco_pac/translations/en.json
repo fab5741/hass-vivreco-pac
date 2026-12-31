@@ -344,6 +344,9 @@
         },
         "zone_setpoint_read_only": {
             "message": "This zone is off or in automatic mode, so its setpoint cannot be changed here. Select normal or reduced mode first, or change the setpoint of the mode you want."
+        },
+        "zone_not_supplied": {
+            "message": "The heat pump is off, or this zone has no cooling, so the zone cannot be turned on. Select heating on the main thermostat first."
         }
     }
 }

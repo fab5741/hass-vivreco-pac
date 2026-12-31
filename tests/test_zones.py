@@ -2,16 +2,16 @@
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.plugins import hass  # noqa: F401
 
 from custom_components.hass_vivreco_pac.const import DOMAIN
 from custom_components.hass_vivreco_pac.zone import (
     detect_zones,
-    is_zone_setting,
     read_zone_mode,
     zone_auth_key,
     zone_mode_values,
@@ -21,6 +21,7 @@ from .test_integration import (  # noqa: F401
     _entity_id,
     _refresh,
     _setup,
+    _state,
     _switch_on,
     entry,
     server,
@@ -237,7 +238,6 @@ async def test_setpoint_refused_without_active_setpoint(
         (None, "set_hvac_mode", {"hvac_mode": "heat"}, "normal"),
         (None, "turn_on", {}, "normal"),
         (None, "set_preset_mode", {"preset_mode": "reduit"}, "reduit"),
-        ("reduit", "set_hvac_mode", {"hvac_mode": "heat"}, "reduit"),
     ],
 )
 async def test_zone_on_off(
@@ -262,6 +262,18 @@ async def test_zone_on_off(
             **zone_mode_values("z1", expected or "aucun"),
         }
     ]
+
+
+async def test_heat_on_running_zone_keeps_its_mode(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Rallumer une zone déjà allumée ne renvoie pas un mode peut-être périmé."""
+    _add_zone(mock_api_responses, "z1")
+    await _setup(hass, entry)
+
+    await _call(hass, "climate", "turn_on", "vivreco_climate_z1")
+
+    assert [command["values"] for command in server.commands] == [{AUTH: True}]
 
 
 async def test_stopped_zone_has_no_setpoint(
@@ -333,18 +345,136 @@ async def test_zone_detected_after_startup(
     assert state.attributes["current_temperature"] == 23.0
 
 
-async def test_main_switch_leaves_zones_alone(
+async def test_main_switch_keeps_recent_zone_change(
     hass, entry, server, mock_api_responses  # noqa: F811
 ):
-    """Un interrupteur général ne renvoie pas les réglages des zones."""
+    """Un interrupteur général envoie tout, avec les réglages relus à l'instant."""
     _add_zone(mock_api_responses, "z1")
     await _setup(hass, entry)
+    settings = mock_api_responses["settings"]["values"]["values"]
+    settings.update(zone_mode_values("z1", "reduit"))
 
     await _switch_on(hass)
 
-    sent = set(server.commands[0]["values"])
-    assert not any(is_zone_setting(key) for key in sent)
-    assert {"mode_zone_p/ambiance", "consigne_p/t_normal_ch"} <= sent
+    assert server.commands[0]["values"] == {
+        **settings,
+        "auth_p/etat_glob/aut_raf": False,
+    }
+
+
+async def test_mode_then_setpoint_without_waiting(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """La consigne va au mode qui vient d'être choisi, sans attendre l'API."""
+    _add_zone(mock_api_responses, "z1", None)
+    await _setup(hass, entry)
+    climate = "vivreco_climate_z1"
+
+    with patch(
+        "custom_components.hass_vivreco_pac.coordinator."
+        "VivrecoDataUpdateCoordinator.async_request_refresh"
+    ):
+        await _call(hass, "climate", "turn_on", climate)
+        await _call(hass, "climate", "set_preset_mode", climate, preset_mode="reduit")
+        await _call(hass, "climate", "set_temperature", climate, temperature=17)
+
+    assert server.commands[-1]["values"] == {"consigne_z1/cons_reduit_z1": 17}
+    state = hass.states.get(_entity_id(hass, "climate", climate))
+    assert state.attributes["temperature"] == 17
+
+
+async def test_refused_command_changes_nothing(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Une commande refusée n'est pas affichée comme appliquée."""
+    _add_zone(mock_api_responses, "z1")
+    await _setup(hass, entry)
+    server.failures["/command"] = 400
+
+    with pytest.raises(HomeAssistantError):
+        await _call(hass, "climate", "turn_off", "vivreco_climate_z1")
+
+    assert _state(hass, "climate", "vivreco_climate_z1") == "heat"
+
+
+@pytest.mark.parametrize("cooling", [False, True])
+async def test_mode_refused_when_zone_not_supplied(
+    hass, entry, server, mock_api_responses, cooling  # noqa: F811
+):
+    """Choisir un mode n'allume pas en cachette une zone non alimentée."""
+    _add_zone(mock_api_responses, "z1", None)
+    settings = mock_api_responses["settings"]["values"]["values"]
+    settings["auth_p/etat_glob/aut_ch"] = False
+    settings["auth_p/etat_glob/aut_raf"] = cooling
+    await _setup(hass, entry)
+    await _enable_select(hass, entry)
+
+    with pytest.raises(ServiceValidationError):
+        await _call(
+            hass,
+            "climate",
+            "set_preset_mode",
+            "vivreco_climate_z1",
+            preset_mode="reduit",
+        )
+
+    assert server.commands == []
+    assert _state(hass, "select", f"{DOMAIN}_mode_zone_z1") == "unavailable"
+
+
+async def test_cooling_starts_in_normal_and_stops_both_circuits(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Zone réversible : démarrage en normal, arrêt des deux circuits."""
+    _add_zone(mock_api_responses, "z1", "automatique")
+    settings = mock_api_responses["settings"]["values"]["values"]
+    settings["auth_p/etat_glob/aut_ch"] = False
+    settings["auth_p/etat_glob/aut_raf"] = True
+    settings["auth_zone/aut_raf_zone/z1"] = False
+    await _setup(hass, entry)
+
+    await _call(hass, "climate", "turn_on", "vivreco_climate_z1")
+    await _call(hass, "climate", "turn_off", "vivreco_climate_z1")
+
+    raf = "auth_zone/aut_raf_zone/z1"
+    assert [command["values"] for command in server.commands] == [
+        {raf: True, **zone_mode_values("z1", "normal")},
+        {AUTH: False, raf: False, **zone_mode_values("z1", "aucun")},
+    ]
+
+
+async def test_zone_without_on_off_key(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Sans clé de marche/arrêt, l'état vient du mode et la clé n'est pas envoyée."""
+    _add_zone(mock_api_responses, "z1", "reduit")
+    del mock_api_responses["settings"]["values"]["values"][AUTH]
+    await _setup(hass, entry)
+    climate = "vivreco_climate_z1"
+    assert _state(hass, "climate", climate) == "heat"
+
+    await _call(hass, "climate", "turn_on", climate)
+    await _call(hass, "climate", "turn_off", climate)
+    await _call(hass, "climate", "set_preset_mode", climate, preset_mode="normal")
+
+    assert [command["values"] for command in server.commands] == [
+        zone_mode_values("z1", "aucun"),
+        zone_mode_values("z1", "normal"),
+    ]
+
+
+async def test_silent_probe_is_not_zero_degrees(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Une sonde qui renvoie 0 n'enregistre pas 0 °C."""
+    _add_zone(mock_api_responses, "z1")
+    coordinator = await _setup(hass, entry)
+    mock_api_responses["chart"]["elements"]["values"]["t_int_z1"] = 0
+    await _refresh(hass, coordinator)
+
+    assert _state(hass, "sensor", "vivreco_t_int_z1") == "unknown"
+    state = hass.states.get(_entity_id(hass, "climate", "vivreco_climate_z1"))
+    assert state.attributes["current_temperature"] is None
 
 
 @pytest.mark.parametrize("language", ["fr", "en"])
@@ -362,4 +492,4 @@ def test_zone_translations(language):
         ("select", "mode_zone"),
     ):
         assert "{zone}" in entity[platform][key]["name"]
-    assert "zone_setpoint_read_only" in data["exceptions"]
+    assert {"zone_setpoint_read_only", "zone_not_supplied"} <= set(data["exceptions"])
