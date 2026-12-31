@@ -2,15 +2,23 @@
 
 import logging
 
-from homeassistant.components.number import NumberDeviceClass, NumberEntity
+from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CHAUFFAGE_SETPOINTS, DOMAIN, ECS_SETPOINTS
+from .const import (
+    CHAUFFAGE_SETPOINTS,
+    DOMAIN,
+    ECS_SETPOINTS,
+    ZONE_MAX_TEMP,
+    ZONE_MIN_TEMP,
+    ZONE_SETPOINT_MODES,
+)
 from .entity import VivrecoBaseEntity
+from .zone import VivrecoZoneEntity, zone_setpoint_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +45,14 @@ async def async_setup_entry(
             VivrecoChauffageConsignesNumber(coordinator, mode, info)
             for mode, info in CHAUFFAGE_SETPOINTS.items()
         )
+
+    settings = coordinator.data.get("settings", {})
+    numbers.extend(
+        VivrecoZoneSetpointNumber(coordinator, zone, mode)
+        for zone in config.get("zones", [])
+        for mode in ZONE_SETPOINT_MODES
+        if zone_setpoint_key(zone, mode) in settings
+    )
 
     async_add_entities(numbers)
 
@@ -113,3 +129,31 @@ class VivrecoChauffageConsignesNumber(VivrecoBaseEntity, NumberEntity):
             values={self._key: value},
         )
         await self.coordinator.async_request_refresh()
+
+
+class VivrecoZoneSetpointNumber(VivrecoZoneEntity, NumberEntity):
+    """Consigne d'un mode d'une zone secondaire."""
+
+    _attr_native_min_value = ZONE_MIN_TEMP
+    _attr_native_max_value = ZONE_MAX_TEMP
+    _attr_native_step = 0.1
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_device_class = NumberDeviceClass.TEMPERATURE
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, zone: str, mode: str) -> None:
+        """Initialise la consigne."""
+        super().__init__(coordinator, zone)
+        self._key = zone_setpoint_key(zone, mode)
+        self._attr_unique_id = f"{DOMAIN}_{zone}_consigne_{mode}"
+        self._attr_translation_key = f"zone_consigne_{mode}"
+
+    @property
+    def native_value(self) -> float | None:
+        """Consigne actuelle."""
+        return self._settings.get(self._key)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Change la consigne."""
+        await self._send({self._key: value})

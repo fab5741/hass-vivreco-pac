@@ -5,6 +5,11 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+- Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat, température mesurée, consigne en cours, consignes Normal et Réduit, mode. Rien ne change pour les PAC à une seule zone. L'arrêt d'une zone seule n'est pas encore possible depuis Home Assistant (#26)
+
 ## [2.4.0] - 2026-12-22
 
 ### Modifié

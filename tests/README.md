@@ -49,6 +49,7 @@ pytest -v
 - `test_api.py` : Tests du client API (login, fetch_hp_id, get_data, send_command)
 - `test_coordinator.py` : Tests du coordinateur (update_data, parsing, config detection)
 - `test_config_flow.py` : Tests du flux de configuration et d'options
+- `test_zones.py` : Zones de chauffage secondaires (détection, états, commandes)
 - `test_integration.py` : Tests de bout en bout (vrai Home Assistant, faux serveur Vivreco) : token expiré, pannes, réauthentification, logs sans secret
 - `test_water_heater.py` : Tests du chauffe-eau (modes ECS et consignes)
 - `test_legacy.py` : Tests de l'ancienne régulation Comfile (écran bleu)

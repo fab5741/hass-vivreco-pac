@@ -17,6 +17,7 @@ from homeassistant.helpers.entity import EntityCategory
 from .const import DOMAIN, HEATPUMP_STATUS, SENSORS
 from .coordinator import VivrecoDataUpdateCoordinator
 from .entity import VivrecoBaseEntity
+from .zone import VivrecoZoneEntity, zone_target_key, zone_temperature_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +64,18 @@ async def async_setup_entry(
 
         sensors.append(
             VivrecoTemperatureSensor(coordinator, key, SensorDeviceClass.TEMPERATURE)
+        )
+
+    for zone in config.get("zones", []):
+        sensors.append(
+            VivrecoZoneTemperatureSensor(
+                coordinator, zone, zone_temperature_key(zone), "zone_temperature"
+            )
+        )
+        sensors.append(
+            VivrecoZoneTemperatureSensor(
+                coordinator, zone, zone_target_key(zone), "zone_target"
+            )
         )
 
     if coordinator.data.get("legacy"):
@@ -222,6 +235,35 @@ class VivrecoTemperatureSensor(VivrecoSensor):
     def state_class(self):
         """TYpe mesure."""
         return SensorStateClass.MEASUREMENT
+
+
+class VivrecoZoneTemperatureSensor(VivrecoZoneEntity, SensorEntity):
+    """Température mesurée ou consigne appliquée d'une zone secondaire."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self, coordinator, zone: str, value_key: str, translation_key: str
+    ) -> None:
+        """Initialise le capteur.
+
+        Args:
+            coordinator: Coordinateur Vivreco.
+            zone: Identifiant de la zone, par exemple "z1".
+            value_key: Clé de la valeur dans le dashboard.
+            translation_key: Clé de traduction du nom.
+        """
+        super().__init__(coordinator, zone)
+        self._value_key = value_key
+        self._attr_unique_id = f"vivreco_{value_key}"
+        self._attr_translation_key = translation_key
+
+    @property
+    def native_value(self) -> float | None:
+        """Dernière valeur connue."""
+        return self.coordinator.data["values"].get(self._value_key)
 
 
 class VivrecoStateSensor(VivrecoBaseEntity, SensorEntity):

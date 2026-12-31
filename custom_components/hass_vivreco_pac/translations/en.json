@@ -41,6 +41,18 @@
         "climate": {
             "climatisation": {
                 "name": "Air Conditioning"
+            },
+            "zone": {
+                "name": "Zone {zone}",
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "automatique": "Automatic",
+                            "normal": "Normal",
+                            "reduit": "Reduced"
+                        }
+                    }
+                }
             }
         },
         "number": {
@@ -64,6 +76,12 @@
             },
             "chauffage_consigne_reduit": {
                 "name": "Heating Reduced Setpoint"
+            },
+            "zone_consigne_normal": {
+                "name": "Zone {zone} normal setpoint"
+            },
+            "zone_consigne_reduit": {
+                "name": "Zone {zone} reduced setpoint"
             }
         },
         "select": {
@@ -84,6 +102,14 @@
                     "reduit": "Reduced",
                     "normal": "Normal",
                     "auto": "Automatic"
+                }
+            },
+            "mode_zone": {
+                "name": "Zone {zone} mode",
+                "state": {
+                    "automatique": "Automatic",
+                    "normal": "Normal",
+                    "reduit": "Reduced"
                 }
             }
         },
@@ -291,6 +317,12 @@
                     "non_blocking_alarm": "Non-blocking alarm",
                     "blocking_alarm": "Blocking alarm"
                 }
+            },
+            "zone_temperature": {
+                "name": "Zone {zone} temperature"
+            },
+            "zone_target": {
+                "name": "Zone {zone} setpoint"
             }
         },
         "water_heater": {
@@ -309,6 +341,9 @@
     "exceptions": {
         "ecs_auto_setpoint_read_only": {
             "message": "In automatic mode, the heat pump sets the DHW temperature from its schedule. Change the setpoint of the mode you want (frost protection, reduced or normal), or switch mode."
+        },
+        "zone_setpoint_read_only": {
+            "message": "This zone is off or in automatic mode, so its setpoint cannot be changed here. Select normal or reduced mode first, or change the setpoint of the mode you want."
         }
     }
 }

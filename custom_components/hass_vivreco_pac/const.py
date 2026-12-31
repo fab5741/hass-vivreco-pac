@@ -127,6 +127,18 @@ CHAUFFAGE_SETPOINTS = {
     "reduit": {"key": "consigne_p/t_reduit_ch", "min": 5, "max": 30},
 }
 
+# Zones de chauffage secondaires prévues par l'API (z1 à z10)
+SECONDARY_ZONES = tuple(f"z{index}" for index in range(1, 11))
+
+# Modes d'une zone secondaire. L'API les stocke en un booléen par mode, tous
+# vrais en automatique : « automatique » doit donc être lu en premier.
+ZONE_MODES = ("automatique", "normal", "reduit")
+
+# Modes d'une zone secondaire ayant leur propre consigne
+ZONE_SETPOINT_MODES = ("normal", "reduit")
+ZONE_MIN_TEMP = 5
+ZONE_MAX_TEMP = 35
+
 # Intervalle de récupération des données (en minutes)
 DEFAULT_UPDATE_INTERVAL = 5
 

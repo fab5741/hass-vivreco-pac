@@ -8,8 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE
+from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE, ZONE_MODES
 from .entity import VivrecoBaseEntity
+from .zone import VivrecoZoneEntity, zone_mode_values
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +33,10 @@ async def async_setup_entry(
     # Mode ECS : seulement si ECS supporté
     if config.get("ecs", False):
         selects.append(VivrecoModeEcsSelect(coordinator))
+
+    selects.extend(
+        VivrecoZoneModeSelect(coordinator, zone) for zone in config.get("zones", [])
+    )
 
     async_add_entities(selects)
 
@@ -118,3 +123,30 @@ class VivrecoModeEcsSelect(VivrecoBaseEntity, SelectEntity):
             group="customer_settings", values={"mode_ecs/ambiance_ecs": option}
         )
         await self.coordinator.async_request_refresh()
+
+
+class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
+    """Mode d'une zone secondaire."""
+
+    _attr_translation_key = "mode_zone"
+    _attr_options = list(ZONE_MODES)
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, zone: str) -> None:
+        """Initialise le sélecteur."""
+        super().__init__(coordinator, zone)
+        self._attr_unique_id = f"{DOMAIN}_mode_zone_{zone}"
+
+    @property
+    def current_option(self) -> str | None:
+        """Mode actif, ou None si la zone est arrêtée."""
+        return self._zone_mode
+
+    @property
+    def available(self) -> bool:
+        """Indisponible en rafraîchissement, où seul « normal » existe."""
+        return super().available and not self._settings.get("auth_p/etat_glob/aut_raf")
+
+    async def async_select_option(self, option: str) -> None:
+        """Change le mode de la zone."""
+        await self._send(zone_mode_values(self._zone, option))

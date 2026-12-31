@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import VivrecoApiError, VivrecoAuthError
 from .const import DOMAIN, HEATPUMP_STATUS, RESISTANCE_KEYS
+from .zone import detect_zones
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -368,6 +369,7 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             "ch": "auth_p/etat_glob/aut_ch" in settings,
             "ecs": "auth_p/etat_glob/aut_ecs" in settings,
             "raf": "auth_p/etat_glob/aut_raf" in settings,
+            "zones": detect_zones(data["values"], settings),
         }
 
         return data

@@ -8,11 +8,26 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
-from .const import CHAUFFAGE_SETPOINTS, DOMAIN
+from .const import (
+    CHAUFFAGE_SETPOINTS,
+    DOMAIN,
+    ZONE_MAX_TEMP,
+    ZONE_MIN_TEMP,
+    ZONE_MODES,
+    ZONE_SETPOINT_MODES,
+)
 from .entity import VivrecoBaseEntity
+from .zone import (
+    VivrecoZoneEntity,
+    zone_mode_values,
+    zone_setpoint_key,
+    zone_target_key,
+    zone_temperature_key,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,7 +46,15 @@ async def async_setup_entry(
         )
         return
 
-    async_add_entities([VivrecoClimate(coordinator)])
+    async_add_entities(
+        [
+            VivrecoClimate(coordinator),
+            *(
+                VivrecoZoneClimate(coordinator, zone)
+                for zone in config.get("zones", [])
+            ),
+        ]
+    )
 
 
 class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
@@ -192,3 +215,90 @@ class VivrecoClimate(VivrecoBaseEntity, ClimateEntity):
             group="customer_settings", values=values
         )
         await self.coordinator.async_request_refresh()
+
+
+class VivrecoZoneClimate(VivrecoZoneEntity, ClimateEntity):
+    """Thermostat d'une zone secondaire.
+
+    Chauffage, rafraîchissement et arrêt concernent toute la PAC : ce thermostat
+    les affiche sans pouvoir les changer.
+    """
+
+    _attr_translation_key = "zone"
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    # Ancien nom, lu par Home Assistant avant 2026.11
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_min_temp = ZONE_MIN_TEMP
+    _attr_max_temp = ZONE_MAX_TEMP
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
+    )
+
+    def __init__(self, coordinator, zone: str) -> None:
+        """Initialise le thermostat de la zone."""
+        super().__init__(coordinator, zone)
+        self._attr_unique_id = f"vivreco_climate_{zone}"
+
+    @property
+    def native_current_temperature(self) -> float | None:
+        """Température mesurée dans la zone."""
+        return self.coordinator.data["values"].get(zone_temperature_key(self._zone))
+
+    current_temperature = native_current_temperature
+
+    @property
+    def native_target_temperature(self) -> float | None:
+        """Consigne du mode actif, ou celle appliquée par la PAC sinon."""
+        mode = self._zone_mode
+        if mode in ZONE_SETPOINT_MODES:
+            return self._settings.get(zone_setpoint_key(self._zone, mode))
+        return self.coordinator.data["values"].get(zone_target_key(self._zone))
+
+    target_temperature = native_target_temperature
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        """Mode de la PAC, ou arrêt si aucun mode de la zone n'est actif."""
+        if self._zone_mode is None:
+            return HVACMode.OFF
+        if self._settings.get("auth_p/etat_glob/aut_ch"):
+            return HVACMode.HEAT
+        if self._settings.get("auth_p/etat_glob/aut_raf"):
+            return HVACMode.COOL
+        return HVACMode.OFF
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        """Seul le mode en cours est proposé : il se change sur toute la PAC."""
+        return [self.hvac_mode]
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Ne fait rien : Home Assistant n'accepte ici que le mode en cours."""
+
+    @property
+    def preset_modes(self) -> list[str]:
+        """Modes de la zone ; seul « normal » existe en rafraîchissement."""
+        if self.hvac_mode == HVACMode.COOL:
+            return ["normal"]
+        return list(ZONE_MODES)
+
+    @property
+    def preset_mode(self) -> str | None:
+        """Mode actif de la zone."""
+        return self._zone_mode
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Change le mode de la zone."""
+        await self._send(zone_mode_values(self._zone, preset_mode))
+
+    async def async_set_temperature(self, **kwargs) -> None:
+        """Change la consigne du mode actif de la zone."""
+        if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
+            return
+        mode = self._zone_mode
+        if mode not in ZONE_SETPOINT_MODES:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="zone_setpoint_read_only",
+            )
+        await self._send({zone_setpoint_key(self._zone, mode): temperature})
