@@ -67,16 +67,8 @@ async def async_setup_entry(
         )
 
     for zone in config.get("zones", []):
-        sensors.append(
-            VivrecoZoneTemperatureSensor(
-                coordinator, zone, zone_temperature_key(zone), "zone_temperature"
-            )
-        )
-        sensors.append(
-            VivrecoZoneTemperatureSensor(
-                coordinator, zone, zone_target_key(zone), "zone_target"
-            )
-        )
+        sensors.append(VivrecoZoneTemperatureSensor(coordinator, zone))
+        sensors.append(VivrecoZoneTargetSensor(coordinator, zone))
 
     if coordinator.data.get("legacy"):
         # Ancienne régulation (Comfile) : pas de détail par usage ni de COP,
@@ -238,32 +230,38 @@ class VivrecoTemperatureSensor(VivrecoSensor):
 
 
 class VivrecoZoneTemperatureSensor(VivrecoZoneEntity, SensorEntity):
-    """Température mesurée ou consigne appliquée d'une zone secondaire."""
+    """Température mesurée dans une zone secondaire."""
 
+    _attr_translation_key = "zone_temperature"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(
-        self, coordinator, zone: str, value_key: str, translation_key: str
-    ) -> None:
-        """Initialise le capteur.
-
-        Args:
-            coordinator: Coordinateur Vivreco.
-            zone: Identifiant de la zone, par exemple "z1".
-            value_key: Clé de la valeur dans le dashboard.
-            translation_key: Clé de traduction du nom.
-        """
+    def __init__(self, coordinator, zone: str) -> None:
+        """Initialise le capteur."""
         super().__init__(coordinator, zone)
-        self._value_key = value_key
-        self._attr_unique_id = f"vivreco_{value_key}"
-        self._attr_translation_key = translation_key
+        self._attr_unique_id = f"vivreco_{zone_temperature_key(zone)}"
 
     @property
     def native_value(self) -> float | None:
-        """Dernière valeur connue."""
-        return self.coordinator.data["values"].get(self._value_key)
+        """Dernière température mesurée."""
+        return self.coordinator.data["values"].get(zone_temperature_key(self._zone))
+
+
+class VivrecoZoneTargetSensor(VivrecoZoneTemperatureSensor):
+    """Consigne appliquée par la PAC dans une zone secondaire."""
+
+    _attr_translation_key = "zone_target"
+
+    def __init__(self, coordinator, zone: str) -> None:
+        """Initialise le capteur."""
+        super().__init__(coordinator, zone)
+        self._attr_unique_id = f"vivreco_{zone_target_key(zone)}"
+
+    @property
+    def native_value(self) -> float | None:
+        """Consigne en cours, inconnue si la zone est arrêtée."""
+        return self._applied_setpoint
 
 
 class VivrecoStateSensor(VivrecoBaseEntity, SensorEntity):

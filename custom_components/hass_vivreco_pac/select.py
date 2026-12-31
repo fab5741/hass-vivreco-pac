@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE, ZONE_MODES
 from .entity import VivrecoBaseEntity
-from .zone import VivrecoZoneEntity, zone_mode_values
+from .zone import VivrecoZoneEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
     @property
     def current_option(self) -> str | None:
         """Mode actif, ou None si la zone est arrêtée."""
-        return self._zone_mode
+        return self._zone_mode if self._is_on else None
 
     @property
     def available(self) -> bool:
@@ -148,5 +148,5 @@ class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
         return super().available and not self._settings.get("auth_p/etat_glob/aut_raf")
 
     async def async_select_option(self, option: str) -> None:
-        """Change le mode de la zone."""
-        await self._send(zone_mode_values(self._zone, option))
+        """Change le mode de la zone, et l'allume si elle est arrêtée."""
+        await self._start(option)

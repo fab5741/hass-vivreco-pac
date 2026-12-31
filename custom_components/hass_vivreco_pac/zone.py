@@ -26,6 +26,16 @@ def zone_mode_key(zone: str, mode: str) -> str:
     return f"mode_zone/{mode}_zone/{zone}"
 
 
+def zone_auth_key(zone: str, circuit: str) -> str:
+    """Clé de marche/arrêt de la zone (settings).
+
+    Args:
+        zone: Identifiant de la zone, par exemple "z1".
+        circuit: "ch" (chauffage) ou "raf" (rafraîchissement).
+    """
+    return f"auth_zone/aut_{circuit}_zone/{zone}"
+
+
 def detect_zones(values: dict[str, Any], settings: dict[str, Any]) -> list[str]:
     """Liste les zones secondaires équipées.
 
@@ -52,6 +62,19 @@ def read_zone_mode(settings: dict[str, Any], zone: str) -> str | None:
     for mode in ZONE_MODES:
         if settings.get(zone_mode_key(zone, mode)):
             return mode
+    return None
+
+
+def active_circuit(settings: dict[str, Any], zone: str) -> str | None:
+    """Circuit de la PAC en marche et disponible dans la zone.
+
+    Returns:
+        "ch", "raf", ou None si la PAC est arrêtée ou si la zone n'a pas ce
+        circuit (zone sans rafraîchissement, par exemple).
+    """
+    for circuit in ("ch", "raf"):
+        if settings.get(f"auth_p/etat_glob/aut_{circuit}"):
+            return circuit if zone_auth_key(zone, circuit) in settings else None
     return None
 
 
@@ -86,8 +109,47 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
         return self.coordinator.data.get("settings", {})
 
     @property
+    def _circuit(self) -> str | None:
+        """Circuit en marche, que la zone soit allumée ou non."""
+        return active_circuit(self._settings, self._zone)
+
+    @property
+    def _is_on(self) -> bool:
+        """Indique si la zone est allumée et la PAC en marche."""
+        return self._circuit is not None and bool(
+            self._settings.get(zone_auth_key(self._zone, self._circuit))
+        )
+
+    @property
     def _zone_mode(self) -> str | None:
         return read_zone_mode(self._settings, self._zone)
+
+    @property
+    def _applied_setpoint(self) -> float | None:
+        """Consigne appliquée par la PAC, qui renvoie 0 si la zone est arrêtée."""
+        return self.coordinator.data["values"].get(zone_target_key(self._zone)) or None
+
+    async def _start(self, mode: str) -> None:
+        """Allume la zone dans le mode choisi.
+
+        Comme sur Vivreco WebControl, une zone allumée a toujours un mode et une
+        zone arrêtée n'en a aucun : les deux sont envoyés ensemble.
+        """
+        await self._send(
+            {
+                zone_auth_key(self._zone, self._circuit or "ch"): True,
+                **zone_mode_values(self._zone, mode),
+            }
+        )
+
+    async def _stop(self) -> None:
+        """Arrête la zone, sans toucher au reste de la PAC."""
+        await self._send(
+            {
+                zone_auth_key(self._zone, self._circuit or "ch"): False,
+                **{zone_mode_key(self._zone, mode): False for mode in ZONE_MODES},
+            }
+        )
 
     async def _send(self, values: dict[str, Any]) -> None:
         """Envoie une commande puis relit les données."""
