@@ -342,6 +342,9 @@
         "ecs_auto_setpoint_read_only": {
             "message": "In automatic mode, the heat pump sets the DHW temperature from its schedule. Change the setpoint of the mode you want (frost protection, reduced or normal), or switch mode."
         },
+        "auto_setpoint_read_only": {
+            "message": "In automatic mode, the heat pump chooses the setpoint from its schedule. Change the setpoint of the mode you want, or select another mode."
+        },
         "zone_setpoint_read_only": {
             "message": "This zone is off or in automatic mode, so its setpoint cannot be changed here. Select normal or reduced mode first, or change the setpoint of the mode you want."
         },

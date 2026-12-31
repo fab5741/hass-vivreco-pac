@@ -1,8 +1,10 @@
 """Plateforme Climate pour Vivreco PAC."""
 
+import asyncio
 import logging
 
 from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
     ClimateEntity,
     ClimateEntityFeature,
     HVACMode,
@@ -11,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 
 from .const import (
     CHAUFFAGE_SETPOINTS,
@@ -22,14 +25,25 @@ from .const import (
     ZONE_SETPOINT_MODES,
 )
 from .entity import VivrecoBaseEntity
-from .scene_restore import SceneSetpointMixin
+from .scene_restore import (
+    STEP_HVAC_MODE,
+    STEP_TEMPERATURE,
+    ActiveScene,
+    SceneMixin,
+)
 from .zone import (
     VivrecoZoneEntity,
+    active_circuit,
     async_add_zone_entities,
     zone_setpoint_key,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+MAIN_UNIQUE_ID = "vivreco_climate"
+
+# Attente maximale du thermostat principal, rétabli par la même scène (s)
+SCENE_CIRCUIT_TIMEOUT = 30
 
 
 async def async_setup_entry(
@@ -55,12 +69,12 @@ async def async_setup_entry(
     )
 
 
-class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
+class VivrecoClimate(SceneMixin, VivrecoBaseEntity, ClimateEntity):
     """Représentation de la PAC Vivreco en tant qu’entité Climate."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "climatisation"
-    _attr_unique_id = "vivreco_climate"
+    _attr_unique_id = MAIN_UNIQUE_ID
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     # Anciens noms, lus par Home Assistant avant 2026.11
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
@@ -157,29 +171,28 @@ class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
             _LOGGER.warning("Preset invalide : %s", preset_mode)
             return
 
-        await self._send_command(
-            {
-                "mode_zone_p/ambiance": preset_mode,
-                **self._take_scene_values(
-                    CHAUFFAGE_SETPOINTS.get(preset_mode, {}).get("key")
-                ),
-            }
-        )
+        await self._send_command({"mode_zone_p/ambiance": preset_mode})
 
     # ---------- Actions ----------
 
     async def async_set_temperature(self, **kwargs):
         """Définit une nouvelle température de consigne pour le preset actif."""
         value = kwargs.get("temperature")
-        preset = self.preset_mode
-        key = CHAUFFAGE_SETPOINTS.get(preset, {}).get("key")
-
         if value is None:
             return
-        settings = self.coordinator.data.get("settings", {})
-        self._remember_scene_setpoint(value, key, settings.get(key))
+
+        scene = self._take_scene(STEP_TEMPERATURE)
+        scene_preset = scene.targets[self.entity_id].preset_mode if scene else None
+        preset = scene_preset or self.preset_mode
+        key = CHAUFFAGE_SETPOINTS.get(preset, {}).get("key")
         if key is None:
-            return
+            if scene_preset:
+                # Mode « auto » de la scène : il n'a pas de consigne à rétablir
+                return
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="auto_setpoint_read_only",
+            )
 
         _LOGGER.debug("Mise à jour consigne %s -> %s°C", preset, value)
 
@@ -215,7 +228,7 @@ class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
         await self._send_command(values)
 
 
-class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
+class VivrecoZoneClimate(SceneMixin, VivrecoZoneEntity, ClimateEntity):
     """Thermostat d'une zone secondaire.
 
     Il allume ou arrête la zone. Le choix entre chauffage et rafraîchissement
@@ -273,15 +286,65 @@ class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
     @property
     def hvac_modes(self) -> list[HVACMode]:
         """Arrêt, et le mode en cours de la PAC si la zone le permet."""
-        if self._circuit is None:
+        circuit = self._circuit
+        if scene := self._pending_scene(STEP_HVAC_MODE):
+            # Home Assistant vérifie le mode avant de l'envoyer, alors que la scène
+            # n'a peut-être pas encore rallumé la PAC
+            circuit = self._scene_circuit(scene)
+        if circuit is None:
             return [HVACMode.OFF]
-        return [
-            HVACMode.OFF,
-            HVACMode.COOL if self._circuit == "raf" else HVACMode.HEAT,
-        ]
+        return [HVACMode.OFF, HVACMode.COOL if circuit == "raf" else HVACMode.HEAT]
+
+    def _scene_circuit(self, scene: ActiveScene) -> str | None:
+        """Circuit qui alimentera la zone une fois la scène rétablie."""
+        main_id = er.async_get(self.hass).async_get_entity_id(
+            "climate", DOMAIN, MAIN_UNIQUE_ID
+        )
+        main = scene.targets.get(main_id)
+        if main is None or not main.has_step(STEP_HVAC_MODE):
+            return self._circuit
+        return active_circuit(
+            {
+                **self._settings,
+                "auth_p/etat_glob/aut_ch": main.state == HVACMode.HEAT,
+                "auth_p/etat_glob/aut_raf": main.state == HVACMode.COOL,
+            },
+            self._zone,
+        )
+
+    async def _wait_for_circuit(self, circuit: str) -> None:
+        """Attend que le thermostat principal ait mis le circuit en marche.
+
+        Une scène rétablit tous les thermostats en même temps.
+
+        Raises:
+            ServiceValidationError: Le circuit n'a pas démarré à temps.
+        """
+        updated = asyncio.Event()
+        remove_listener = self.coordinator.async_add_listener(updated.set)
+        try:
+            async with asyncio.timeout(SCENE_CIRCUIT_TIMEOUT):
+                while self._circuit != circuit:
+                    await updated.wait()
+                    updated.clear()
+        except TimeoutError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="zone_not_supplied"
+            ) from err
+        finally:
+            remove_listener()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Allume ou arrête la zone, sans changer le mode de la PAC."""
+        if scene := self._take_scene(STEP_HVAC_MODE):
+            circuit = self._scene_circuit(scene)
+            if circuit is None:
+                # La zone est « off » parce que la PAC ne l'alimente pas : l'arrêter
+                # lui ferait perdre son mode au redémarrage de la PAC
+                return
+            if hvac_mode != HVACMode.OFF:
+                await self._wait_for_circuit(circuit)
+
         if hvac_mode == HVACMode.OFF:
             await self._stop()
         elif self._is_on:
@@ -308,30 +371,35 @@ class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Change le mode de la zone, et l'allume si elle est arrêtée."""
-        key = (
-            zone_setpoint_key(self._zone, preset_mode)
-            if preset_mode in ZONE_SETPOINT_MODES
-            else None
-        )
-        await self._start(preset_mode, self._take_scene_values(key))
+        await self._start(preset_mode)
 
     async def async_set_temperature(self, **kwargs) -> None:
-        """Change la consigne du mode actif de la zone."""
+        """Change la consigne du mode actif de la zone.
+
+        Avec hvac_mode, allume d'abord la zone, ou l'arrête une fois la consigne
+        enregistrée. Une zone sans consigne modifiable est seulement arrêtée.
+        """
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
-        mode = self._zone_mode
-        key = (
-            zone_setpoint_key(self._zone, mode)
-            if self._is_on and mode in ZONE_SETPOINT_MODES
-            else None
-        )
-        self._remember_scene_setpoint(temperature, key, self._settings.get(key))
-        if key is None:
-            if self._in_scene:
-                # Le mode de la scène arrive ensuite, avec sa consigne
-                return
+        scene = self._take_scene(STEP_TEMPERATURE)
+        scene_preset = scene.targets[self.entity_id].preset_mode if scene else None
+
+        hvac_mode = kwargs.get(ATTR_HVAC_MODE)
+        if hvac_mode is not None and hvac_mode not in self.hvac_modes:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="zone_not_supplied"
+            )
+        if hvac_mode not in (None, HVACMode.OFF) and not self._is_on:
+            await self.async_set_hvac_mode(hvac_mode)
+
+        mode = scene_preset or (self._zone_mode if self._is_on else None)
+        if mode in ZONE_SETPOINT_MODES:
+            await self._send_command({zone_setpoint_key(self._zone, mode): temperature})
+        elif not scene_preset and hvac_mode != HVACMode.OFF:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="zone_setpoint_read_only",
             )
-        await self._send_command({key: temperature})
+
+        if hvac_mode == HVACMode.OFF:
+            await self.async_set_hvac_mode(hvac_mode)

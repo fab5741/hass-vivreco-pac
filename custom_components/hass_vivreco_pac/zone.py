@@ -70,6 +70,13 @@ def detect_zones(values: dict[str, Any], settings: dict[str, Any]) -> list[str]:
     ]
 
 
+def has_zone_settings(settings: dict[str, Any]) -> bool:
+    """Indique si la PAC expose les réglages d'au moins une zone secondaire."""
+    return any(
+        zone_setpoint_key(zone, "normal") in settings for zone in SECONDARY_ZONES
+    )
+
+
 def read_zone_mode(settings: dict[str, Any], zone: str) -> str | None:
     """Retourne le mode actif de la zone, ou None si elle est arrêtée."""
     for mode in ZONE_MODES:
@@ -194,17 +201,18 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
         """Consigne appliquée par la PAC, qui renvoie 0 si la zone est arrêtée."""
         return self.coordinator.data["values"].get(zone_target_key(self._zone)) or None
 
-    async def _start(
-        self, mode: str, setpoints: dict[str, float] | None = None
-    ) -> None:
+    async def _start(self, mode: str) -> None:
         """Allume la zone dans le mode choisi.
 
         Comme sur Vivreco WebControl, une zone allumée a toujours un mode et une
         zone arrêtée n'en a aucun : les deux sont envoyés ensemble.
 
+        L'arrêt coupe le chauffage et le rafraîchissement : si les deux sont
+        coupés, les deux sont rallumés, sinon la zone resterait arrêtée au
+        changement de saison. Si un seul l'est, c'est un choix à respecter.
+
         Args:
             mode: Mode à activer.
-            setpoints: Consignes à envoyer dans la même commande.
 
         Raises:
             ServiceValidationError: PAC arrêtée, ou circuit absent de la zone.
@@ -213,13 +221,12 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="zone_not_supplied"
             )
-        await self._send_command(
-            {
-                **self._auth_values(True),
-                **zone_mode_values(self._zone, mode),
-                **(setpoints or {}),
-            }
-        )
+        auth_keys = zone_auth_keys(self._settings, self._zone)
+        if any(self._settings.get(key) for key in auth_keys):
+            auth_values = self._auth_values(True)
+        else:
+            auth_values = dict.fromkeys(auth_keys, True)
+        await self._send_command({**auth_values, **zone_mode_values(self._zone, mode)})
 
     async def _stop(self) -> None:
         """Arrête la zone, sans toucher au reste de la PAC.

@@ -11,7 +11,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat avec marche/arrêt, température mesurée, consigne en cours, consignes Normal et Réduit. Le sélecteur de mode, en double avec le thermostat, est désactivé par défaut. (#26)
 
 ### Modifié
-- Thermostat principal : le mode « auto » peut être choisi, comme dans le sélecteur de mode
+- Thermostat principal : le mode « auto » peut être choisi, comme dans le sélecteur de mode. Y changer la consigne affiche maintenant une erreur, au lieu d'être ignoré : la PAC la choisit selon son programme
 
 ### Corrigé
 - Scènes Home Assistant : la consigne d'un thermostat est rétablie dans le mode de la scène. Auparavant, celle du mode alors actif était modifiée, et une scène enregistrée en mode « auto » échouait

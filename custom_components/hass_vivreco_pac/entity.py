@@ -56,8 +56,7 @@ class VivrecoBaseEntity(CoordinatorEntity):
 
         Les valeurs acceptées sont appliquées tout de suite : la relecture peut
         être différée de plusieurs secondes, et la commande suivante (changer de
-        mode puis de consigne) se baserait sur l'ancien mode. Les clés que la PAC
-        n'expose pas sont ignorées, pour ne pas les renvoyer ensuite.
+        mode puis de consigne) se baserait sur l'ancien mode.
 
         Args:
             values: Réglages à modifier. Rien n'est envoyé si c'est vide.
@@ -67,7 +66,5 @@ class VivrecoBaseEntity(CoordinatorEntity):
         await self.coordinator.api.send_command(
             group="customer_settings", values=values
         )
-        settings = self.coordinator.data.get("settings", {})
-        settings.update({key: values[key] for key in values if key in settings})
-        self.coordinator.async_update_listeners()
+        self.coordinator.apply_accepted(values)
         await self.coordinator.async_request_refresh()

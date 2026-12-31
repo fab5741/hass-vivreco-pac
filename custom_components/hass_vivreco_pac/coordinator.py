@@ -1,6 +1,7 @@
 """Coordinator Vivreco PAC API integration."""
 
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
@@ -18,6 +19,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Minutes par jour (utilisé pour le calcul du pourcentage d'utilisation)
 MINUTES_PER_DAY = 1440
+
+# Durée de conservation des commandes acceptées, plus longue qu'une lecture (s)
+ACCEPTED_MAX_AGE = 600
 
 # Périodes renvoyées par l'API dans tableValues
 PERIODS = ("d", "d1", "w", "w1", "m", "m1", "y", "y1", "total")
@@ -213,11 +217,48 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
         self.data = _empty_data()
         self._first_load = True
         self._failing_endpoints: set[str] = set()
+        # Valeurs acceptées par la PAC, avec l'heure de l'acceptation
+        self._accepted: list[tuple[float, dict[str, Any]]] = []
 
     @property
     def api(self):
         """API Vivreco."""
         return self.hass.data[DOMAIN]["api"]
+
+    def apply_accepted(self, values: dict[str, Any]) -> None:
+        """Applique aussitôt aux réglages des valeurs acceptées par la PAC.
+
+        Les clés que la PAC n'expose pas sont ignorées, pour ne pas les renvoyer
+        ensuite. Les valeurs sont retenues : une lecture commencée avant la
+        commande se terminerait sinon en rétablissant les anciennes.
+        """
+        now = time.monotonic()
+        self._accepted = [
+            item for item in self._accepted if now - item[0] < ACCEPTED_MAX_AGE
+        ]
+        self._accepted.append((now, dict(values)))
+        settings = self.data["settings"]
+        settings.update({key: values[key] for key in values if key in settings})
+        self.async_update_listeners()
+
+    def _with_accepted(self, settings: dict[str, Any], since: float) -> dict[str, Any]:
+        """Complète des réglages lus avec les commandes acceptées entre-temps.
+
+        Args:
+            settings: Réglages renvoyés par l'API.
+            since: Heure du début de la lecture.
+        """
+        result = dict(settings)
+        for accepted_at, values in self._accepted:
+            if accepted_at >= since:
+                result.update({key: values[key] for key in values if key in result})
+        return result
+
+    async def async_read_settings(self) -> dict[str, Any]:
+        """Relit les réglages seuls, sans attendre le prochain cycle."""
+        started = time.monotonic()
+        response = await self.api.get_settings_data()
+        return self._with_accepted(_section(response, "values", "values"), started)
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Récupère les données depuis l'API.
@@ -284,6 +325,7 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Indispensables : états et températures, réglages et fonctionnalités
         chart_data = await api.get_chart_data()
+        settings_read_at = time.monotonic()
         settings_data = await api.get_settings_data()
 
         # Facultatifs : seules les entités concernées perdent leur valeur.
@@ -361,6 +403,8 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             }
             data["usage"]["rate"] = usage_data.get("rate", 0)
 
+        # Après le dernier appel : une commande a pu être acceptée entre-temps
+        settings = self._with_accepted(settings, settings_read_at)
         data["settings"] = settings
 
         # Détection des fonctionnalités disponibles

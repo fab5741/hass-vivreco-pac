@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, MODE, MODE_ICON_MAPPING, SOURCE
 from .entity import VivrecoBaseEntity
+from .zone import has_zone_settings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,10 +71,10 @@ class VivrecoSwitch(VivrecoBaseEntity, SwitchEntity):
         current_settings = dict(self.coordinator.data.get("settings", {}))
 
         # Avec plusieurs zones, les relire d'abord : renvoyer d'anciennes valeurs
-        # annulerait un changement récent fait sur une autre zone
-        if self.coordinator.data.get("config", {}).get("zones"):
-            response = await self.coordinator.api.get_settings_data()
-            current_settings.update(response.get("values", {}).get("values", {}))
+        # annulerait un changement récent fait sur une autre zone. Une zone dont la
+        # sonde est muette n'est plus dans config["zones"], mais reste envoyée
+        if has_zone_settings(current_settings):
+            current_settings.update(await self.coordinator.async_read_settings())
 
         # Appliquer les modifications
         current_settings[self._key] = True
