@@ -213,7 +213,7 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="zone_not_supplied"
             )
-        await self._send(
+        await self._send_command(
             {
                 **self._auth_values(True),
                 **zone_mode_values(self._zone, mode),
@@ -227,7 +227,7 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
         Les modes sont communs au chauffage et au rafraîchissement : les deux
         sont arrêtés, sinon la zone repartirait sans mode au changement de saison.
         """
-        await self._send(
+        await self._send_command(
             {
                 **dict.fromkeys(zone_auth_keys(self._settings, self._zone), False),
                 **{zone_mode_key(self._zone, mode): False for mode in ZONE_MODES},
@@ -238,19 +238,3 @@ class VivrecoZoneEntity(VivrecoBaseEntity):
         """Marche/arrêt du circuit actif, si la PAC expose cette clé."""
         key = zone_auth_key(self._zone, self._circuit)
         return {key: value} if key in self._settings else {}
-
-    async def _send(self, values: dict[str, Any]) -> None:
-        """Envoie une commande puis relit les données.
-
-        Les valeurs acceptées sont appliquées tout de suite : la relecture peut
-        être différée de plusieurs secondes, et la commande suivante (changer de
-        mode puis de consigne) se baserait sur l'ancien mode.
-        """
-        if not values:
-            return
-        await self.coordinator.api.send_command(
-            group="customer_settings", values=values
-        )
-        self.coordinator.data["settings"].update(values)
-        self.coordinator.async_update_listeners()
-        await self.coordinator.async_request_refresh()

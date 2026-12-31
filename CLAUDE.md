@@ -21,7 +21,7 @@ L'intégration suit l'architecture standard Home Assistant avec un pattern coord
 
 1. **Authentification** : Login avec Basic Auth → récupération token Bearer → récupération hp_id
 2. **Coordinateur** : Appels périodiques vers les endpoints chart (dashboard + since1h), usage, energy, settings et heatpump, fusionnés dans `coordinator.data` (clés `values`, `energy`, `cop`, `usage`, `humidity`, `resistances`, `settings`, `config`, `legacy`, `legacy_energy`, `status`)
-3. **Entités** : Lisent `coordinator.data` et envoient des commandes via `coordinator.api.send_command()`
+3. **Entités** : Lisent `coordinator.data` et envoient des commandes via `_send_command()`
 
 ### Points clés
 
@@ -36,6 +36,7 @@ L'intégration suit l'architecture standard Home Assistant avec un pattern coord
 - **Sources d'énergie** : les clés `source/source_bt/{pac,res}` et `source/source_ecs/{pac,res}` de settings (`SOURCE`) donnent un switch et un binary_sensor chacune, créés seulement si la clé est présente. Pas d'exclusion entre elles : PAC et appoint peuvent être actifs ensemble
 - **Zones secondaires** (`zone.py`) : `coordinator.data["config"]["zones"]` liste les zones (`z1` à `z10`) ayant à la fois `t_int_zN` (dashboard) et `consigne_zN/cons_normal_zN` (settings). Le mode est réparti sur trois booléens `mode_zone/{automatique,normal,reduit}_zone/zN`, à envoyer ensemble, tous vrais en automatique. Marche/arrêt : `auth_zone/aut_ch_zone/zN`, envoyé avec le mode (zone arrêtée = trois booléens faux et `cons_dir_zN` à 0). Clés confirmées par les logs de l'issue #26, sauf `auth_zone/aut_raf_zone/zN`, déduite et utilisée seulement si elle est présente. Les entités passent par `async_add_zone_entities()`, qui ajoute aussi les zones détectées après le démarrage
 - **Scènes** (`scene_restore.py`) : une scène envoie la consigne avant le mode. `SceneSetpointMixin` reconnaît la scène à son contexte et corrige les consignes dans la commande de mode. Tout thermostat dont la consigne dépend du mode doit l'utiliser
+- **Commandes** : les entités passent par `VivrecoBaseEntity._send_command()`, qui applique aussitôt les valeurs acceptées à `coordinator.data["settings"]` (la relecture peut être différée de 10 s), puis demande une relecture
 - **Ancienne régulation Comfile (écran bleu)** : détectée via `is_legacy_energy_format()` (seul `tableValues.gene` est renvoyé) → `coordinator.data["legacy"] = True`, capteurs dédiés et suppression des entités orphelines (usage, COP)
 - **Compatibilité HA** : climate et water_heater implémentent `native_current_temperature` / `native_target_temperature` / `_attr_native_temperature_unit` (HA 2026.11+) et gardent des alias vers les anciens noms pour les versions antérieures
 

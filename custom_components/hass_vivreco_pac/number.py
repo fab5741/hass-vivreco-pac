@@ -92,11 +92,7 @@ class VivrecoEcsConsignesNumber(VivrecoBaseEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Send new ECS temperature to API."""
         _LOGGER.debug("Setting %s temperature to %s", self._mode, value)
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={self._key: value},
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({self._key: value})
 
 
 class VivrecoChauffageConsignesNumber(VivrecoBaseEntity, NumberEntity):
@@ -126,11 +122,7 @@ class VivrecoChauffageConsignesNumber(VivrecoBaseEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Send new chauffage temperature to API."""
         _LOGGER.debug("Setting chauffage %s temperature to %s", self._mode, value)
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={self._key: value},
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({self._key: value})
 
 
 class VivrecoZoneSetpointNumber(VivrecoZoneEntity, NumberEntity):
@@ -158,4 +150,4 @@ class VivrecoZoneSetpointNumber(VivrecoZoneEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Change la consigne."""
-        await self._send({self._key: value})
+        await self._send_command({self._key: value})

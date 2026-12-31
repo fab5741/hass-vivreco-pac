@@ -88,15 +88,8 @@ class VivrecoSwitch(VivrecoBaseEntity, SwitchEntity):
             current_settings["auth_p/etat_glob/aut_raf"] = False
             # mode_zone_p/ambiance déjà dans current_settings
 
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values=current_settings,
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command(current_settings)
 
     async def async_turn_off(self, **kwargs) -> None:
         """Éteint le switch via l’API."""
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={self._key: False}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({self._key: False})

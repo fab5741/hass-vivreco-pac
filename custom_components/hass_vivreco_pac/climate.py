@@ -157,16 +157,14 @@ class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
             _LOGGER.warning("Preset invalide : %s", preset_mode)
             return
 
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={
+        await self._send_command(
+            {
                 "mode_zone_p/ambiance": preset_mode,
                 **self._take_scene_values(
                     CHAUFFAGE_SETPOINTS.get(preset_mode, {}).get("key")
                 ),
-            },
+            }
         )
-        await self.coordinator.async_request_refresh()
 
     # ---------- Actions ----------
 
@@ -185,11 +183,7 @@ class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
 
         _LOGGER.debug("Mise à jour consigne %s -> %s°C", preset, value)
 
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={key: value},
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({key: value})
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Change le mode HVAC (chauffage / rafraîchissement / arrêt)."""
@@ -218,10 +212,7 @@ class VivrecoClimate(SceneSetpointMixin, VivrecoBaseEntity, ClimateEntity):
         else:
             return
 
-        await self.coordinator.api.send_command(
-            group="customer_settings", values=values
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command(values)
 
 
 class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
@@ -296,7 +287,7 @@ class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
         elif self._is_on:
             # Déjà allumée : renvoyer le mode annulerait un changement fait
             # ailleurs depuis la dernière lecture
-            await self._send(self._auth_values(True))
+            await self._send_command(self._auth_values(True))
         elif self._circuit == "raf":
             await self._start("normal")
         else:
@@ -343,4 +334,4 @@ class VivrecoZoneClimate(SceneSetpointMixin, VivrecoZoneEntity, ClimateEntity):
                 translation_domain=DOMAIN,
                 translation_key="zone_setpoint_read_only",
             )
-        await self._send({key: temperature})
+        await self._send_command({key: temperature})

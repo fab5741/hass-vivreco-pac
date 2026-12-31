@@ -15,6 +15,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Corrigé
 - Scènes Home Assistant : la consigne d'un thermostat est rétablie dans le mode de la scène. Auparavant, celle du mode alors actif était modifiée, et une scène enregistrée en mode « auto » échouait
+- Changer de mode puis de consigne en quelques secondes, dans un script par exemple, ne modifie plus la consigne de l'ancien mode (thermostat et chauffe-eau)
 - PAC à plusieurs zones : allumer un interrupteur (chauffage, ECS, source d'énergie…) relit d'abord les réglages. Auparavant, d'anciennes valeurs étaient renvoyées, ce qui pouvait annuler un changement récent
 
 ## [2.4.0] - 2026-12-22

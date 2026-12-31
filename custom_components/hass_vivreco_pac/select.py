@@ -83,10 +83,7 @@ class VivrecoModeZoneSelect(VivrecoBaseEntity, SelectEntity):
             _LOGGER.warning("Option invalide: %s", option)
             return
 
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"mode_zone_p/ambiance": option}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"mode_zone_p/ambiance": option})
 
 
 class VivrecoModeEcsSelect(VivrecoBaseEntity, SelectEntity):
@@ -121,10 +118,7 @@ class VivrecoModeEcsSelect(VivrecoBaseEntity, SelectEntity):
             _LOGGER.warning("Option ECS invalide: %s", option)
             return
 
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"mode_ecs/ambiance_ecs": option}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"mode_ecs/ambiance_ecs": option})
 
 
 class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
