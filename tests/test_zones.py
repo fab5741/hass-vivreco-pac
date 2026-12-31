@@ -11,12 +11,20 @@ from pytest_homeassistant_custom_component.plugins import hass  # noqa: F401
 from custom_components.hass_vivreco_pac.const import DOMAIN
 from custom_components.hass_vivreco_pac.zone import (
     detect_zones,
+    is_zone_setting,
     read_zone_mode,
     zone_auth_key,
     zone_mode_values,
 )
 
-from .test_integration import _entity_id, _setup, entry, server  # noqa: F401
+from .test_integration import (  # noqa: F401
+    _entity_id,
+    _refresh,
+    _setup,
+    _switch_on,
+    entry,
+    server,
+)
 
 AUTH = "auth_zone/aut_ch_zone/z1"
 TRANSLATIONS = Path("custom_components/hass_vivreco_pac/translations")
@@ -45,6 +53,15 @@ def _zone_entities(hass) -> set[str]:  # noqa: F811
         if item.platform == DOMAIN
         and any(f"_z{index}" in item.unique_id for index in range(1, 11))
     }
+
+
+async def _enable_select(hass, entry) -> None:  # noqa: F811
+    """Active le sélecteur de mode de la zone 1, désactivé par défaut."""
+    er.async_get(hass).async_update_entity(
+        _entity_id(hass, "select", f"{DOMAIN}_mode_zone_z1"), disabled_by=None
+    )
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
 
 
 async def _call(hass, domain, service, unique_id, **data) -> None:  # noqa: F811
@@ -162,6 +179,7 @@ async def test_climate_cooling_only_offers_normal(
     settings["auth_p/etat_glob/aut_raf"] = True
     settings["auth_zone/aut_raf_zone/z1"] = True
     await _setup(hass, entry)
+    await _enable_select(hass, entry)
 
     state = hass.states.get(_entity_id(hass, "climate", "vivreco_climate_z1"))
     select = hass.states.get(_entity_id(hass, "select", f"{DOMAIN}_mode_zone_z1"))
@@ -177,6 +195,7 @@ async def test_commands_only_touch_the_zone(
     """Consignes et modes n'envoient que les clés de la zone."""
     _add_zone(mock_api_responses, "z1", "reduit")
     await _setup(hass, entry)
+    await _enable_select(hass, entry)
 
     climate = "vivreco_climate_z1"
     await _call(hass, "climate", "set_temperature", climate, temperature=19.5)
@@ -276,6 +295,56 @@ async def test_zone_follows_heat_pump_mode(
 
     assert state.state == "off"
     assert state.attributes["hvac_modes"] == ["off"]
+
+
+async def test_mode_select_disabled_by_default(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Le sélecteur, en double avec le thermostat, n'encombre pas l'interface."""
+    _add_zone(mock_api_responses, "z1")
+    await _setup(hass, entry)
+
+    entity_id = _entity_id(hass, "select", f"{DOMAIN}_mode_zone_z1")
+
+    assert er.async_get(hass).async_get(entity_id).disabled
+    assert hass.states.get(entity_id) is None
+
+
+async def test_zone_detected_after_startup(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Une sonde muette au démarrage : la zone est ajoutée à son retour."""
+    _add_zone(mock_api_responses, "z1")
+    values = mock_api_responses["chart"]["elements"]["values"]
+    values["t_int_z1"] = None
+    coordinator = await _setup(hass, entry)
+    assert _zone_entities(hass) == set()
+
+    values["t_int_z1"] = 24.1
+    await _refresh(hass, coordinator)
+    assert len(_zone_entities(hass)) == 6
+
+    # Nouvelle coupure puis retour : ni doublon ni entité perdue
+    for temperature in (None, 23.0):
+        values["t_int_z1"] = temperature
+        await _refresh(hass, coordinator)
+    assert len(_zone_entities(hass)) == 6
+    state = hass.states.get(_entity_id(hass, "climate", "vivreco_climate_z1"))
+    assert state.attributes["current_temperature"] == 23.0
+
+
+async def test_main_switch_leaves_zones_alone(
+    hass, entry, server, mock_api_responses  # noqa: F811
+):
+    """Un interrupteur général ne renvoie pas les réglages des zones."""
+    _add_zone(mock_api_responses, "z1")
+    await _setup(hass, entry)
+
+    await _switch_on(hass)
+
+    sent = set(server.commands[0]["values"])
+    assert not any(is_zone_setting(key) for key in sent)
+    assert {"mode_zone_p/ambiance", "consigne_p/t_normal_ch"} <= sent
 
 
 @pytest.mark.parametrize("language", ["fr", "en"])

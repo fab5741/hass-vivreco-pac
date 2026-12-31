@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, MODE, MODE_ICON_MAPPING, SOURCE
 from .entity import VivrecoBaseEntity
+from .zone import is_zone_setting
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,7 +68,12 @@ class VivrecoSwitch(VivrecoBaseEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs) -> None:
         """Allume le switch via l’API."""
         # Récupérer tous les settings actuels (l’API exige un payload complet)
-        current_settings = dict(self.coordinator.data.get("settings", {}))
+        # sauf ceux des zones secondaires : un changement récent serait annulé
+        current_settings = {
+            key: value
+            for key, value in self.coordinator.data.get("settings", {}).items()
+            if not is_zone_setting(key)
+        }
 
         # Appliquer les modifications
         current_settings[self._key] = True

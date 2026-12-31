@@ -17,7 +17,12 @@ from homeassistant.helpers.entity import EntityCategory
 from .const import DOMAIN, HEATPUMP_STATUS, SENSORS
 from .coordinator import VivrecoDataUpdateCoordinator
 from .entity import VivrecoBaseEntity
-from .zone import VivrecoZoneEntity, zone_target_key, zone_temperature_key
+from .zone import (
+    VivrecoZoneEntity,
+    async_add_zone_entities,
+    zone_target_key,
+    zone_temperature_key,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,10 +71,6 @@ async def async_setup_entry(
             VivrecoTemperatureSensor(coordinator, key, SensorDeviceClass.TEMPERATURE)
         )
 
-    for zone in config.get("zones", []):
-        sensors.append(VivrecoZoneTemperatureSensor(coordinator, zone))
-        sensors.append(VivrecoZoneTargetSensor(coordinator, zone))
-
     if coordinator.data.get("legacy"):
         # Ancienne régulation (Comfile) : pas de détail par usage ni de COP,
         # seulement des compteurs globaux (durée, conso HP/HC, démarrages).
@@ -91,6 +92,15 @@ async def async_setup_entry(
     sensors.append(VivrecoStatusSensor(coordinator))
 
     async_add_entities(sensors)
+    async_add_zone_entities(
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda zone: [
+            VivrecoZoneTemperatureSensor(coordinator, zone),
+            VivrecoZoneTargetSensor(coordinator, zone),
+        ],
+    )
 
 
 def _remove_recent_energy_entities(hass: HomeAssistant) -> None:

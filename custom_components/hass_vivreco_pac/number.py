@@ -18,7 +18,7 @@ from .const import (
     ZONE_SETPOINT_MODES,
 )
 from .entity import VivrecoBaseEntity
-from .zone import VivrecoZoneEntity, zone_setpoint_key
+from .zone import VivrecoZoneEntity, async_add_zone_entities, zone_setpoint_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,15 +46,17 @@ async def async_setup_entry(
             for mode, info in CHAUFFAGE_SETPOINTS.items()
         )
 
-    settings = coordinator.data.get("settings", {})
-    numbers.extend(
-        VivrecoZoneSetpointNumber(coordinator, zone, mode)
-        for zone in config.get("zones", [])
-        for mode in ZONE_SETPOINT_MODES
-        if zone_setpoint_key(zone, mode) in settings
-    )
-
     async_add_entities(numbers)
+    async_add_zone_entities(
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda zone: [
+            VivrecoZoneSetpointNumber(coordinator, zone, mode)
+            for mode in ZONE_SETPOINT_MODES
+            if zone_setpoint_key(zone, mode) in coordinator.data["settings"]
+        ],
+    )
 
 
 class VivrecoEcsConsignesNumber(VivrecoBaseEntity, NumberEntity):

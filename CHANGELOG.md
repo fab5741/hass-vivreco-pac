@@ -8,7 +8,10 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Non publié]
 
 ### Ajouté
-- Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat avec marche/arrêt, température mesurée, consigne en cours, consignes Normal et Réduit, mode. Rien ne change pour les PAC à une seule zone. (#26)
+- Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat avec marche/arrêt, température mesurée, consigne en cours, consignes Normal et Réduit. Le sélecteur de mode, en double avec le thermostat, est désactivé par défaut. Rien ne change pour les PAC à une seule zone. (#26)
+
+### Corrigé
+- PAC à plusieurs zones : allumer un interrupteur (chauffage, ECS, source d'énergie…) ne renvoie plus les réglages des zones secondaires, ce qui pouvait annuler un changement récent
 
 ## [2.4.0] - 2026-12-22
 

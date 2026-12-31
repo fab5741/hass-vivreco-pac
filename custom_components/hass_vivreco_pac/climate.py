@@ -23,6 +23,7 @@ from .const import (
 from .entity import VivrecoBaseEntity
 from .zone import (
     VivrecoZoneEntity,
+    async_add_zone_entities,
     zone_setpoint_key,
     zone_temperature_key,
 )
@@ -44,14 +45,12 @@ async def async_setup_entry(
         )
         return
 
-    async_add_entities(
-        [
-            VivrecoClimate(coordinator),
-            *(
-                VivrecoZoneClimate(coordinator, zone)
-                for zone in config.get("zones", [])
-            ),
-        ]
+    async_add_entities([VivrecoClimate(coordinator)])
+    async_add_zone_entities(
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda zone: [VivrecoZoneClimate(coordinator, zone)],
     )
 
 

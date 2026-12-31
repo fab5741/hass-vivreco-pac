@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE, ZONE_MODES
 from .entity import VivrecoBaseEntity
-from .zone import VivrecoZoneEntity
+from .zone import VivrecoZoneEntity, async_add_zone_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,11 +34,13 @@ async def async_setup_entry(
     if config.get("ecs", False):
         selects.append(VivrecoModeEcsSelect(coordinator))
 
-    selects.extend(
-        VivrecoZoneModeSelect(coordinator, zone) for zone in config.get("zones", [])
-    )
-
     async_add_entities(selects)
+    async_add_zone_entities(
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda zone: [VivrecoZoneModeSelect(coordinator, zone)],
+    )
 
 
 class VivrecoModeZoneSelect(VivrecoBaseEntity, SelectEntity):
@@ -126,10 +128,14 @@ class VivrecoModeEcsSelect(VivrecoBaseEntity, SelectEntity):
 
 
 class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
-    """Mode d'une zone secondaire."""
+    """Mode d'une zone secondaire.
+
+    Désactivé par défaut : le thermostat de la zone propose déjà ces modes.
+    """
 
     _attr_translation_key = "mode_zone"
     _attr_options = list(ZONE_MODES)
+    _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator, zone: str) -> None:

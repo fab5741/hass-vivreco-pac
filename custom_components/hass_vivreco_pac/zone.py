@@ -1,9 +1,24 @@
 """Zones de chauffage secondaires : clés de l'API et entité de base."""
 
+import re
+from collections.abc import Callable
 from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import callback
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import SECONDARY_ZONES, ZONE_MODES
 from .entity import VivrecoBaseEntity
+
+# Réglages propres à une zone secondaire dans customer_settings
+_ZONE_SETTING = re.compile(r"^consigne_z\d+/|_zone/z\d+$")
+
+
+def is_zone_setting(key: str) -> bool:
+    """Indique si un réglage appartient à une zone secondaire."""
+    return _ZONE_SETTING.search(key) is not None
 
 
 def zone_temperature_key(zone: str) -> str:
@@ -86,6 +101,39 @@ def zone_mode_values(zone: str, mode: str) -> dict[str, bool]:
     return {
         zone_mode_key(zone, key): mode in (key, "automatique") for key in ZONE_MODES
     }
+
+
+def async_add_zone_entities(
+    entry: ConfigEntry,
+    coordinator,
+    async_add_entities: AddEntitiesCallback,
+    create: Callable[[str], list[Entity]],
+) -> None:
+    """Crée les entités des zones, y compris celles détectées plus tard.
+
+    Une sonde muette au démarrage ne fait ainsi pas perdre sa zone jusqu'au
+    prochain rechargement.
+
+    Args:
+        entry: Entrée de configuration.
+        coordinator: Coordinateur Vivreco.
+        async_add_entities: Fonction d'ajout de la plateforme.
+        create: Crée les entités d'une zone à partir de son identifiant.
+    """
+    known: set[str] = set()
+
+    @callback
+    def _add_new_zones() -> None:
+        zones = coordinator.data.get("config", {}).get("zones", [])
+        new_zones = [zone for zone in zones if zone not in known]
+        if new_zones:
+            known.update(new_zones)
+            async_add_entities(
+                [entity for zone in new_zones for entity in create(zone)]
+            )
+
+    _add_new_zones()
+    entry.async_on_unload(coordinator.async_add_listener(_add_new_zones))
 
 
 class VivrecoZoneEntity(VivrecoBaseEntity):
