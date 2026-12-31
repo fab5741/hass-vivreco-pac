@@ -100,8 +100,7 @@ async def test_scene_restores_modes_and_setpoints(
 
     await _call(hass, "scene", "turn_on", {"entity_id": "scene.test"})
 
-    # aut_raf est ajouté par le thermostat principal, comme avant
-    assert settings == {**saved, "auth_p/etat_glob/aut_raf": False}
+    assert settings == saved
 
 
 @pytest.mark.parametrize("unique_id", ["vivreco_climate", "vivreco_climate_z1"])

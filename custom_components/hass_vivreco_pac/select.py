@@ -3,12 +3,12 @@
 import logging
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE, ZONE_MODES
+from .coordinator import VivrecoConfigEntry
 from .entity import VivrecoBaseEntity
 from .zone import VivrecoZoneEntity, async_add_zone_entities
 
@@ -17,11 +17,11 @@ _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: VivrecoConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ):
     """Set up Vivreco PAC select entities based on config entry."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     config = coordinator.data.get("config", {})
 
     selects = []

@@ -185,8 +185,7 @@ def legacy_api(mock_api_responses):
 @pytest.mark.asyncio
 async def test_coordinator_legacy_has_no_cop(hass, legacy_api):
     """Le nombre de démarrages ne doit plus être pris pour le COP (issue #15)."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-    hass.data["hass_vivreco_pac"] = {"api": legacy_api}
+    coordinator = VivrecoDataUpdateCoordinator(hass, legacy_api, update_interval=5)
 
     coordinator.data = await coordinator._async_update_data()
 
@@ -198,8 +197,9 @@ async def test_coordinator_legacy_has_no_cop(hass, legacy_api):
 @pytest.mark.asyncio
 async def test_coordinator_recent_format_unchanged(hass, mock_vivreco_api):
     """La régulation récente garde le COP en dernière ligne de gene."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-    hass.data["hass_vivreco_pac"] = {"api": mock_vivreco_api}
+    coordinator = VivrecoDataUpdateCoordinator(
+        hass, mock_vivreco_api, update_interval=5
+    )
 
     coordinator.data = await coordinator._async_update_data()
 
@@ -209,12 +209,10 @@ async def test_coordinator_recent_format_unchanged(hass, mock_vivreco_api):
 
 
 async def _setup_sensors(hass, api, registry=None):
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-    hass.data["hass_vivreco_pac"] = {"api": api}
+    coordinator = VivrecoDataUpdateCoordinator(hass, api, update_interval=5)
     coordinator.data = await coordinator._async_update_data()
     entry = MagicMock()
-    entry.entry_id = "test_entry"
-    hass.data["hass_vivreco_pac"]["test_entry"] = coordinator
+    entry.runtime_data = coordinator
     added = []
     registry = registry or MagicMock()
     with patch(

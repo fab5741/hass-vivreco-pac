@@ -1,5 +1,6 @@
 """Coordinator Vivreco PAC API integration."""
 
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -11,8 +12,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import VivrecoApiError, VivrecoAuthError
-from .const import DOMAIN, HEATPUMP_STATUS, RESISTANCE_KEYS
+from .api import VivrecoApiClient, VivrecoApiError, VivrecoAuthError
+from .const import HEATPUMP_STATUS, RESISTANCE_KEYS
 from .zone import detect_zones
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,6 +23,19 @@ MINUTES_PER_DAY = 1440
 
 # Durée de conservation des commandes acceptées, plus longue qu'une lecture (s)
 ACCEPTED_MAX_AGE = 600
+
+# Données des endpoints facultatifs, reprises telles quelles après une commande
+OPTIONAL_DATA = (
+    "energy",
+    "time_values",
+    "cop",
+    "legacy",
+    "legacy_energy",
+    "humidity",
+    "resistances",
+    "usage",
+    "status",
+)
 
 # Périodes renvoyées par l'API dans tableValues
 PERIODS = ("d", "d1", "w", "w1", "m", "m1", "y", "y1", "total")
@@ -166,6 +180,32 @@ def parse_heatpump_status(heatpump_data: Any) -> str | None:
     return HEATPUMP_STATUS.get(code)
 
 
+def parse_usage(usage_data: Any) -> dict[str, Any]:
+    """Convertit la répartition d'usage en pourcentages de la journée.
+
+    Une ligne incomplète est ignorée : elle ne doit pas bloquer les autres données.
+
+    Returns:
+        Pourcentage par état, et « rate » (taux de connexion). Dictionnaire vide
+        si la réponse n'a pas de répartition.
+    """
+    items = usage_data.get("usage") if isinstance(usage_data, dict) else None
+    if not isinstance(items, list):
+        return {}
+    usage = {
+        item["name"]: round(item["value"] * 100 / MINUTES_PER_DAY, 2)
+        for item in items
+        if isinstance(item, dict) and "name" in item and _is_number(item.get("value"))
+    }
+    usage["rate"] = usage_data.get("rate", 0)
+    return usage
+
+
+def _last_value(series: Any) -> Any:
+    """Dernière valeur d'une série, ou None si elle est absente ou vide."""
+    return series[-1] if isinstance(series, list) and series else None
+
+
 def _section(data: Any, *keys: str) -> dict[str, Any]:
     """Descend dans des dictionnaires imbriqués.
 
@@ -202,6 +242,7 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
         hass: HomeAssistant,
+        api: VivrecoApiClient,
         update_interval,
         config_entry: ConfigEntry | None = None,
     ) -> None:
@@ -214,16 +255,26 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(minutes=update_interval),
         )
 
+        self.api = api
         self.data = _empty_data()
         self._first_load = True
         self._failing_endpoints: set[str] = set()
         # Valeurs acceptées par la PAC, avec l'heure de l'acceptation
         self._accepted: list[tuple[float, dict[str, Any]]] = []
+        self._after_command = False
+        # Heure de la dernière lecture de tous les endpoints
+        self._full_read_at: float | None = None
+        self._several_hp_reported = False
 
     @property
-    def api(self):
-        """API Vivreco."""
-        return self.hass.data[DOMAIN]["api"]
+    def failing_endpoints(self) -> list[str]:
+        """Endpoints facultatifs en panne, pour les diagnostics."""
+        return sorted(self._failing_endpoints)
+
+    async def async_refresh_after_command(self) -> None:
+        """Relit les états et les réglages, seuls changés par une commande."""
+        self._after_command = True
+        await self.async_request_refresh()
 
     def apply_accepted(self, values: dict[str, Any]) -> None:
         """Applique aussitôt aux réglages des valeurs acceptées par la PAC.
@@ -253,12 +304,6 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             if accepted_at >= since:
                 result.update({key: values[key] for key in values if key in result})
         return result
-
-    async def async_read_settings(self) -> dict[str, Any]:
-        """Relit les réglages seuls, sans attendre le prochain cycle."""
-        started = time.monotonic()
-        response = await self.api.get_settings_data()
-        return self._with_accepted(_section(response, "values", "values"), started)
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Récupère les données depuis l'API.
@@ -312,48 +357,49 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.info("Données %s de nouveau disponibles", name)
         return response
 
-    async def _fetch_data(self) -> dict[str, Any]:
-        """Appelle l'API et construit un nouveau dictionnaire complet."""
+    def _optional_data_is_recent(self) -> bool:
+        """Indique si les endpoints facultatifs ont été lus depuis moins d'un cycle.
+
+        Chaque relecture repousse le cycle suivant : sans cette limite, des
+        commandes fréquentes empêcheraient de les relire.
+        """
+        return (
+            self._full_read_at is not None
+            and self.last_update_success
+            and time.monotonic() - self._full_read_at
+            < self.update_interval.total_seconds()
+        )
+
+    async def _fetch_optional_data(self) -> dict[str, Any]:
+        """Lit en parallèle les endpoints facultatifs.
+
+        Seules les entités concernées perdent leur valeur en cas de panne.
+
+        Returns:
+            Valeurs des clés OPTIONAL_DATA ; une clé absente garde sa valeur vide.
+        """
         api = self.api
-        # Si le token n'est pas encore récupéré, essayer de se connecter
-        if not api.api_token:
-            await api.login()
-
-        # Si l'identifiant de la PAC n'est pas encore récupéré, essayer de le récupérer
-        if not api.hp_id:
-            await api.fetch_hp_id()
-
-        # Indispensables : états et températures, réglages et fonctionnalités
-        chart_data = await api.get_chart_data()
-        settings_read_at = time.monotonic()
-        settings_data = await api.get_settings_data()
-
-        # Facultatifs : seules les entités concernées perdent leur valeur.
         # L'énergie sert aussi à reconnaître l'ancienne régulation, donc à
         # choisir les capteurs créés au premier chargement.
-        chart_data_since1h = await self._fetch_optional(
-            "since1h", api.get_chart_data_since1h
+        results = await asyncio.gather(
+            self._fetch_optional("since1h", api.get_chart_data_since1h),
+            self._fetch_optional("usage", api.get_usage_data),
+            self._fetch_optional(
+                "energy", api.get_energy_data, needed_at_first_load=True
+            ),
+            self._fetch_optional("heatpump", api.get_heatpump_data),
+            return_exceptions=True,
         )
-        usage_data = await self._fetch_optional("usage", api.get_usage_data)
-        energy_data = await self._fetch_optional(
-            "energy", api.get_energy_data, needed_at_first_load=True
-        )
-        heatpump_data = await self._fetch_optional("heatpump", api.get_heatpump_data)
+        # Attendre tous les appels avant de signaler une erreur
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        chart_data_since1h, usage_data, energy_data, heatpump_data = results
 
-        elements = _section(chart_data, "elements")
-        settings = _section(settings_data, "values", "values")
-        status = parse_heatpump_status(heatpump_data)
-
-        # Réponse valide mais vide : normal seulement si la PAC est déconnectée
-        # (les entités sont alors indisponibles, sauf le diagnostic)
-        if not (elements and settings) and (
-            self._first_load or status != "disconnected"
-        ):
-            raise UpdateFailed("Réponse incomplète de l'API Vivreco")
-
-        data = {**_empty_data(), **elements}
-        data["values"] = _section(elements, "values")
-        data["status"] = status
+        data: dict[str, Any] = {
+            "status": parse_heatpump_status(heatpump_data),
+            "usage": parse_usage(usage_data),
+        }
 
         energy_values = _section(energy_data, "values", "values")
 
@@ -380,28 +426,65 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
         # de COP : sa dernière ligne est le nombre de démarrages.
         if data["legacy"]:
             data["legacy_energy"] = parse_legacy_gene(gene_data)
-        elif gene_data:
-            data["cop"] = gene_data[-1]
+        elif isinstance(cop := _last_value(gene_data), dict):
+            data["cop"] = cop
 
         since1h_values = _section(chart_data_since1h, "values")
 
         # Humidité intérieure
-        if hyg_values := since1h_values.get("hyg"):
-            data["humidity"] = hyg_values[-1]
+        data["humidity"] = _last_value(since1h_values.get("hyg"))
 
         data["resistances"] = {
-            key: bool(series[-1])
+            key: bool(_last_value(since1h_values[key]))
             for key in RESISTANCE_KEYS
-            if (series := since1h_values.get(key))
+            if since1h_values.get(key)
         }
 
-        # Usage data
-        if usage_data and "usage" in usage_data:
-            data["usage"] = {
-                item["name"]: round((item["value"] * 100) / MINUTES_PER_DAY, 2)
-                for item in usage_data["usage"]
-            }
-            data["usage"]["rate"] = usage_data.get("rate", 0)
+        return data
+
+    async def _fetch_data(self) -> dict[str, Any]:
+        """Appelle l'API et construit un nouveau dictionnaire complet."""
+        api = self.api
+        # Consommé même en cas d'échec : le prochain cycle doit être complet
+        after_command, self._after_command = self._after_command, False
+        # Si le token n'est pas encore récupéré, essayer de se connecter
+        if not api.api_token:
+            await api.login()
+
+        # Si l'identifiant de la PAC n'est pas encore récupéré, essayer de le récupérer
+        if not api.hp_id:
+            await api.fetch_hp_id()
+            if len(api.hp_ids) > 1 and not self._several_hp_reported:
+                self._several_hp_reported = True
+                _LOGGER.warning(
+                    "Ce compte a %d PAC : la première est utilisée. Pour en choisir "
+                    "une autre, supprimez puis rajoutez l'intégration",
+                    len(api.hp_ids),
+                )
+
+        # Indispensables : états et températures, réglages et fonctionnalités
+        chart_data = await api.get_chart_data()
+        settings_read_at = time.monotonic()
+        settings_data = await api.get_settings_data()
+
+        elements = _section(chart_data, "elements")
+        settings = _section(settings_data, "values", "values")
+
+        if after_command and elements and settings and self._optional_data_is_recent():
+            optional = {key: self.data[key] for key in OPTIONAL_DATA}
+        else:
+            optional = await self._fetch_optional_data()
+            self._full_read_at = time.monotonic()
+
+        # Réponse valide mais vide : normal seulement si la PAC est déconnectée
+        # (les entités sont alors indisponibles, sauf le diagnostic)
+        if not (elements and settings) and (
+            self._first_load or optional["status"] != "disconnected"
+        ):
+            raise UpdateFailed("Réponse incomplète de l'API Vivreco")
+
+        data = {**_empty_data(), **elements, **optional}
+        data["values"] = _section(elements, "values")
 
         # Après le dernier appel : une commande a pu être acceptée entre-temps
         settings = self._with_accepted(settings, settings_read_at)
@@ -417,3 +500,6 @@ class VivrecoDataUpdateCoordinator(DataUpdateCoordinator):
         }
 
         return data
+
+
+VivrecoConfigEntry = ConfigEntry[VivrecoDataUpdateCoordinator]

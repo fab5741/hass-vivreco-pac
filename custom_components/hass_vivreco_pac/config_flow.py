@@ -10,7 +10,7 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, CONF_SCAN_INTERVAL
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import VivrecoApiClient, VivrecoApiError, VivrecoAuthError
-from .const import DEFAULT_UPDATE_INTERVAL, DOMAIN
+from .const import CONF_HP_ID, DEFAULT_UPDATE_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +19,11 @@ class VivrecoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Gérer un flux de configuration pour Vivreco PAC."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Initialise le flux."""
+        self._user_input: dict[str, Any] = {}
+        self._hp_ids: list[str] = []
 
     @staticmethod
     def async_get_options_flow(config_entry):
@@ -32,6 +37,9 @@ class VivrecoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             errors = await self._async_check_credentials(user_input)
+            if not errors and len(self._hp_ids) > 1:
+                self._user_input = user_input
+                return await self.async_step_heatpump()
             if not errors:
                 return self.async_create_entry(title="Vivreco PAC", data=user_input)
 
@@ -47,6 +55,17 @@ class VivrecoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user", data_schema=data_schema, errors=errors
+        )
+
+    async def async_step_heatpump(self, user_input=None):
+        """Choix de la PAC, si le compte en a plusieurs."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title="Vivreco PAC", data={**self._user_input, **user_input}
+            )
+        return self.async_show_form(
+            step_id="heatpump",
+            data_schema=vol.Schema({vol.Required(CONF_HP_ID): vol.In(self._hp_ids)}),
         )
 
     async def _async_check_credentials(self, data: Mapping[str, Any]) -> dict[str, str]:
@@ -68,6 +87,7 @@ class VivrecoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except VivrecoApiError as err:
             _LOGGER.error("Échec de connexion à l'API Vivreco : %s", err)
             return {"base": "cannot_connect"}
+        self._hp_ids = api.hp_ids
         return {}
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]):

@@ -26,6 +26,9 @@ _LOGGER = logging.getLogger(__name__)
 # Longueur maximale du corps d'une réponse d'erreur repris dans les logs
 MAX_ERROR_BODY = 500
 
+# Durée maximale d'un appel (s) ; aiohttp attendrait sinon 5 minutes
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
+
 
 class VivrecoApiError(HomeAssistantError):
     """Échec d'un appel à l'API : réseau, statut HTTP ou réponse illisible.
@@ -58,14 +61,28 @@ class VivrecoApiClient:
     """Client pour interagir avec l'API Vivreco."""
 
     def __init__(
-        self, username: str, password: str, session: aiohttp.ClientSession
+        self,
+        username: str,
+        password: str,
+        session: aiohttp.ClientSession,
+        hp_id: str | None = None,
     ) -> None:
-        """Client API pour Vivreco PAC."""
+        """Client API pour Vivreco PAC.
+
+        Args:
+            username: Email du compte Vivreco WebControl.
+            password: Mot de passe du compte.
+            session: Session aiohttp.
+            hp_id: PAC choisie à la configuration, ou None pour prendre la
+                première du compte.
+        """
         self.username = username
         self.password = password
         self.session = session
         self.api_token: str | None = None
-        self.hp_id: str | None = None
+        self.hp_id: str | None = hp_id
+        # PAC du compte, connues après fetch_hp_id()
+        self.hp_ids: list[str] = []
         self.version: str | None = None
         self._login_lock = asyncio.Lock()
         # Derniers settings lus : servent à expliquer une commande refusée
@@ -76,18 +93,21 @@ class VivrecoApiClient:
         """Connexion et récupération du token API.
 
         Raises:
-            VivrecoAuthError: Identifiants refusés (HTTP 401).
+            VivrecoAuthError: Identifiants refusés (HTTP 401 ou 403).
             VivrecoApiError: Serveur injoignable ou en erreur.
         """
         headers = {"Authorization": self._generate_basic_auth_header()}
         try:
-            async with self.session.post(API_LOGIN_URL, headers=headers) as response:
+            async with self.session.post(
+                API_LOGIN_URL, headers=headers, timeout=REQUEST_TIMEOUT
+            ) as response:
                 status = response.status
                 login_data = await response.json() if status == 200 else {}
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise self._network_error("connexion", err) from None
 
-        if status == 401:
+        # Vivreco répond 403 à un mauvais mot de passe comme à un compte inconnu
+        if status in (401, 403):
             raise VivrecoAuthError("Identifiants refusés par Vivreco", status)
         if status != 200:
             raise VivrecoApiError(f"Erreur API connexion : HTTP {status}", status)
@@ -97,11 +117,12 @@ class VivrecoApiClient:
         _LOGGER.debug("Connexion à l'API réussie")
 
     async def fetch_hp_id(self) -> None:
-        """Récupère l'identifiant de la PAC."""
+        """Récupère les PAC du compte et retient la première."""
         user_data = await self._get_json(API_USER_URL)
         hp_ids = user_data.get("hp_id", [])
         if not hp_ids:
             raise VivrecoApiError("Aucune PAC associée à ce compte Vivreco")
+        self.hp_ids = list(hp_ids)
         self.hp_id = hp_ids[0]
         _LOGGER.debug("Identifiant de la PAC récupéré")
 
@@ -110,7 +131,7 @@ class VivrecoApiClient:
         url = API_CHART_URL_TEMPLATE.format(hp_id=self.hp_id)
         api_data = await self._get_json(url)
 
-        _LOGGER.debug("Données API chart récupérées: %s", self._redact(api_data))
+        self._log_debug("Données API chart récupérées: %s", api_data)
         return api_data
 
     async def get_chart_data_since1h(self) -> dict:
@@ -118,9 +139,7 @@ class VivrecoApiClient:
         url = API_CHART_DATA_TEMPLATE.format(hp_id=self.hp_id)
         api_data = await self._get_json(url)
 
-        _LOGGER.debug(
-            "Données API chart since1h récupérées: %s", self._redact(api_data)
-        )
+        self._log_debug("Données API chart since1h récupérées: %s", api_data)
         return api_data
 
     async def get_usage_data(self) -> dict:
@@ -128,7 +147,7 @@ class VivrecoApiClient:
         url = API_USAGE_TEMPLATE.format(hp_id=self.hp_id)
         api_data = await self._get_json(url)
 
-        _LOGGER.debug("Données API Usage récupérées: %s", self._redact(api_data))
+        self._log_debug("Données API Usage récupérées: %s", api_data)
         return api_data
 
     async def get_energy_data(self) -> dict:
@@ -136,7 +155,7 @@ class VivrecoApiClient:
         url = API_ENERGY_URL_TEMPLATE.format(hp_id=self.hp_id)
         api_data = await self._get_json(url)
 
-        _LOGGER.debug("Données API énergie récupérées: %s", self._redact(api_data))
+        self._log_debug("Données API énergie récupérées: %s", api_data)
         return api_data
 
     async def get_heatpump_data(self) -> dict:
@@ -162,7 +181,7 @@ class VivrecoApiClient:
             self._settings_read_at = time.monotonic()
             _LOGGER.debug("Version des settings récupérée : %s", self.version)
 
-        _LOGGER.debug("Données API settings récupérées: %s", self._redact(api_data))
+        self._log_debug("Données API settings récupérées: %s", api_data)
         return api_data
 
     async def send_command(self, group: str, values: dict) -> dict:
@@ -173,7 +192,7 @@ class VivrecoApiClient:
         """
         url = API_SETTINGS_COMMAND.format(hp_id=self.hp_id)
         payload = {"group": group, "values": values, "version": self.version}
-        _LOGGER.debug("Commande envoyée : %s", self._redact(payload))
+        self._log_debug("Commande envoyée : %s", payload)
         try:
             return await self._request("post", url, expected_status=201, json=payload)
         except VivrecoApiError as err:
@@ -237,7 +256,7 @@ class VivrecoApiClient:
         """
         try:
             async with getattr(self.session, method)(
-                url, headers=self._headers, **kwargs
+                url, headers=self._headers, timeout=REQUEST_TIMEOUT, **kwargs
             ) as response:
                 status = response.status
                 if status == 401:
@@ -273,6 +292,19 @@ class VivrecoApiClient:
         """
         detail = self._redact(f"{type(err).__name__} {err}".strip())
         return VivrecoApiError(f"Erreur réseau {label} : {detail}")
+
+    def _log_debug(self, message: str, value: Any) -> None:
+        """Journalise une valeur masquée, convertie seulement si c'est utile."""
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(message, self._redact(value))
+
+    def redact_data(self, value: Any) -> Any:
+        """Masque les données sensibles en gardant la structure (diagnostics)."""
+        if isinstance(value, dict):
+            return {self._redact(k): self.redact_data(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self.redact_data(item) for item in value]
+        return self._redact(value) if isinstance(value, str) else value
 
     def _redact(self, value: Any) -> str:
         """Convertit en texte et masque les données sensibles.

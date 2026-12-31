@@ -147,7 +147,7 @@ async def _setup(hass, entry):  # noqa: F811
     """Charge l'intégration et retourne le coordinateur."""
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    return hass.data[DOMAIN].get(entry.entry_id)
+    return getattr(entry, "runtime_data", None)
 
 
 async def _refresh(hass, coordinator) -> None:  # noqa: F811
@@ -251,27 +251,29 @@ async def test_failed_command_is_reported(hass, entry, server):  # noqa: F811
 
 async def test_refused_command_is_explained(hass, entry, server, caplog):  # noqa: F811
     """Le log d'une commande refusée suffit au diagnostic, sans secret (#13)."""
-    await _setup(hass, entry)
+    coordinator = await _setup(hass, entry)
     server.failures["/command"] = 400
     server.error_body = {"message": "clé invalide", "url": f"/commands/{HP_ID}"}
 
     with pytest.raises(HomeAssistantError):
-        await _switch_on(hass)
+        await coordinator.api.send_command("customer_settings", {"cle/inconnue": True})
 
     [log] = [r.getMessage() for r in caplog.records if "Commande refusée" in r.message]
     assert "HTTP 400" in log
     assert "clé invalide" in log
     assert "v180:test" in log
-    # Le switch chauffage envoie aut_raf même si la PAC ne l'expose pas
-    assert "Clés inconnues de la PAC : ['auth_p/etat_glob/aut_raf']" in log
+    assert "Clés inconnues de la PAC : ['cle/inconnue']" in log
     assert HP_ID not in log
 
 
-async def test_refused_credentials_start_reauth(hass, entry, server):  # noqa: F811
+@pytest.mark.parametrize("status", [401, 403])
+async def test_refused_credentials_start_reauth(
+    hass, entry, server, status  # noqa: F811
+):
     """Mot de passe refusé : Home Assistant demande le nouveau, puis recharge."""
     coordinator = await _setup(hass, entry)
     server.expire_token()
-    server.failures["/login"] = 401
+    server.failures["/login"] = status
 
     await _refresh(hass, coordinator)
 

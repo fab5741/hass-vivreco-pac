@@ -70,13 +70,6 @@ def detect_zones(values: dict[str, Any], settings: dict[str, Any]) -> list[str]:
     ]
 
 
-def has_zone_settings(settings: dict[str, Any]) -> bool:
-    """Indique si la PAC expose les réglages d'au moins une zone secondaire."""
-    return any(
-        zone_setpoint_key(zone, "normal") in settings for zone in SECONDARY_ZONES
-    )
-
-
 def read_zone_mode(settings: dict[str, Any], zone: str) -> str | None:
     """Retourne le mode actif de la zone, ou None si elle est arrêtée."""
     for mode in ZONE_MODES:

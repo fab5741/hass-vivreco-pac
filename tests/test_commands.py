@@ -97,14 +97,36 @@ async def test_refused_command_is_not_applied(hass, no_refresh, server):  # noqa
     assert state.attributes["preset_mode"] == "normal"
 
 
-async def test_unknown_key_is_not_kept(hass, no_refresh, server):  # noqa: F811
-    """aut_raf, inconnue de cette PAC, n'est pas ajoutée aux réglages (cf. #13)."""
+@pytest.mark.parametrize("raf_exposed", [False, True])
+@pytest.mark.parametrize("mode", ["heat", "off"])
+async def test_only_known_keys_are_sent(
+    hass, entry, server, mock_api_responses, mode, raf_exposed  # noqa: F811
+):
+    """aut_raf n'est envoyée qu'à une PAC qui l'expose (cf. #13)."""
     raf = "auth_p/etat_glob/aut_raf"
-    await _call(hass, "climate", "set_hvac_mode", "vivreco_climate", hvac_mode="off")
-    assert _state(hass, "climate", "vivreco_climate") == "off"
+    settings = mock_api_responses["settings"]["values"]["values"]
+    if raf_exposed:
+        settings[raf] = False
+    await _setup(hass, entry)
 
-    ecs = f"{DOMAIN}_auth_p/etat_glob/aut_ecs"
-    await _call(hass, "switch", "turn_on", ecs)
+    await _call(hass, "climate", "set_hvac_mode", "vivreco_climate", hvac_mode=mode)
+    await _call(hass, "switch", "turn_on", f"{DOMAIN}_auth_p/etat_glob/aut_ch")
 
-    assert raf in server.commands[0]["values"]
-    assert raf not in server.commands[1]["values"]
+    for command in server.commands:
+        assert set(command["values"]) <= set(settings)
+        assert (raf in command["values"]) is raf_exposed
+
+
+@pytest.mark.parametrize("name", ["ecs", "ch"])
+async def test_switch_keeps_changes_made_elsewhere(
+    hass, entry, server, mock_api_responses, name  # noqa: F811
+):
+    """Allumer un interrupteur n'envoie pas les autres réglages, même périmés."""
+    await _setup(hass, entry)
+
+    await _call(hass, "switch", "turn_on", f"{DOMAIN}_auth_p/etat_glob/aut_{name}")
+
+    expected = {f"auth_p/etat_glob/aut_{name}": True}
+    if name == "ch":
+        expected["mode_zone_p/ambiance"] = "normal"
+    assert server.commands[0]["values"] == expected

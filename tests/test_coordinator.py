@@ -37,7 +37,7 @@ def mock_api_for_coordinator(mock_api_responses):
 @pytest.mark.asyncio
 async def test_coordinator_initialization(hass):
     """Test de l'initialisation du coordinateur."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
+    coordinator = VivrecoDataUpdateCoordinator(hass, MagicMock(), update_interval=5)
 
     assert coordinator.name == "Vivreco PAC"
     assert "values" in coordinator.data
@@ -48,8 +48,9 @@ async def test_coordinator_initialization(hass):
 @pytest.mark.asyncio
 async def test_coordinator_update_data_success(hass, mock_api_for_coordinator):
     """Test complet de mise à jour des données (standard, humidité et usage)."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-    hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
+    coordinator = VivrecoDataUpdateCoordinator(
+        hass, mock_api_for_coordinator, update_interval=5
+    )
 
     coordinator.data = await coordinator._async_update_data()
 
@@ -71,8 +72,9 @@ async def test_coordinator_update_data_success(hass, mock_api_for_coordinator):
 @pytest.mark.asyncio
 async def test_coordinator_parses_energy_and_cop(hass, mock_api_for_coordinator):
     """Test du parsing des données d'énergie et du calcul du COP."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-    hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
+    coordinator = VivrecoDataUpdateCoordinator(
+        hass, mock_api_for_coordinator, update_interval=5
+    )
 
     coordinator.data = await coordinator._async_update_data()
 
@@ -91,8 +93,9 @@ async def test_coordinator_detects_features_from_settings(
     hass, mock_api_for_coordinator
 ):
     """Test de la détection des switches disponibles selon les settings."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
-    hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
+    coordinator = VivrecoDataUpdateCoordinator(
+        hass, mock_api_for_coordinator, update_interval=5
+    )
 
     coordinator.data = await coordinator._async_update_data()
 
@@ -105,13 +108,13 @@ async def test_coordinator_detects_features_from_settings(
 @pytest.mark.asyncio
 async def test_coordinator_reconnects_if_token_missing(hass, mock_api_for_coordinator):
     """Test que le coordinateur déclenche login() si aucun token n'est présent."""
-    coordinator = VivrecoDataUpdateCoordinator(hass, update_interval=5)
+    coordinator = VivrecoDataUpdateCoordinator(
+        hass, mock_api_for_coordinator, update_interval=5
+    )
 
     # On force l'absence de token
     mock_api_for_coordinator.api_token = None
     mock_api_for_coordinator.hp_id = None
-
-    hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
 
     coordinator.data = await coordinator._async_update_data()
 
@@ -123,8 +126,9 @@ async def test_coordinator_reconnects_if_token_missing(hass, mock_api_for_coordi
 @pytest.fixture
 def coordinator(hass, mock_api_for_coordinator):
     """Coordinateur branché sur l'API simulée."""
-    hass.data["hass_vivreco_pac"] = {"api": mock_api_for_coordinator}
-    return VivrecoDataUpdateCoordinator(hass, update_interval=5)
+    return VivrecoDataUpdateCoordinator(
+        hass, mock_api_for_coordinator, update_interval=5
+    )
 
 
 @pytest.mark.asyncio

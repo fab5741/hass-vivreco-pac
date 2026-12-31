@@ -255,10 +255,10 @@ async def test_set_temperature_with_hvac_mode(hass, entry, settings):  # noqa: F
     assert settings["consigne_z1/cons_normal_z1"] == 19
 
 
-async def test_switch_rereads_settings_with_silent_probe(
+async def test_switch_keeps_zone_with_silent_probe(
     hass, entry, mock_api_responses, settings  # noqa: F811
 ):
-    """Une sonde muette n'empêche pas de relire les réglages de sa zone."""
+    """Un interrupteur ne change pas une zone dont la sonde est muette."""
     coordinator = await _setup(hass, entry)
     mock_api_responses["chart"]["elements"]["values"]["t_int_z1"] = 0
     await _refresh(hass, coordinator)

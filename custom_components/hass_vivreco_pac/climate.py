@@ -2,16 +2,17 @@
 
 import asyncio
 import logging
+from typing import Any
 
 from homeassistant.components.climate import (
     ATTR_HVAC_MODE,
     ClimateEntity,
     ClimateEntityFeature,
+    HVACAction,
     HVACMode,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
@@ -24,6 +25,7 @@ from .const import (
     ZONE_MODES,
     ZONE_SETPOINT_MODES,
 )
+from .coordinator import VivrecoConfigEntry
 from .entity import VivrecoBaseEntity
 from .scene_restore import (
     STEP_HVAC_MODE,
@@ -45,12 +47,22 @@ MAIN_UNIQUE_ID = "vivreco_climate"
 # Attente maximale du thermostat principal, rétabli par la même scène (s)
 SCENE_CIRCUIT_TIMEOUT = 30
 
+# Action du thermostat principal selon l'état de la PAC. Pendant la production
+# d'eau chaude, elle ne chauffe pas le logement.
+HVAC_ACTIONS = {
+    "bt": HVACAction.HEATING,
+    "degi": HVACAction.DEFROSTING,
+    "raf": HVACAction.COOLING,
+    "ecs": HVACAction.IDLE,
+    "arret": HVACAction.IDLE,
+}
+
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+    hass: HomeAssistant, entry: VivrecoConfigEntry, async_add_entities
 ):
     """Configurer l’entité Climate Vivreco PAC."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     config = coordinator.data.get("config", {})
 
     # Si la PAC ne supporte pas CH ou RAF, ne pas créer l'entité
@@ -79,19 +91,31 @@ class VivrecoClimate(SceneMixin, VivrecoBaseEntity, ClimateEntity):
     # Anciens noms, lus par Home Assistant avant 2026.11
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
-    # Modes supportés
-    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.COOL, HVACMode.OFF]
-
     # Fonctionnalités supportées
     _attr_supported_features = (
-        ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.PRESET_MODE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
     )
 
     def __init__(self, coordinator) -> None:
         """Initialisation du Climate."""
         super().__init__(coordinator)
-        self.coordinator = coordinator
         self.config = coordinator.data.get("config", {})
+        # Mode à reprendre par « allumer », sur une PAC réversible
+        self._last_active_mode: HVACMode | None = None
+        self._remember_active_mode()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Retient le mode en cours, puis met à jour l'état."""
+        self._remember_active_mode()
+        super()._handle_coordinator_update()
+
+    def _remember_active_mode(self) -> None:
+        if (mode := self.hvac_mode) != HVACMode.OFF:
+            self._last_active_mode = mode
 
     # ---------- Températures ----------
 
@@ -139,6 +163,13 @@ class VivrecoClimate(SceneMixin, VivrecoBaseEntity, ClimateEntity):
         return HVACMode.OFF
 
     @property
+    def hvac_action(self) -> HVACAction | None:
+        """Ce que fait la PAC en ce moment, ou None si son état est inconnu."""
+        if self.hvac_mode == HVACMode.OFF:
+            return HVACAction.OFF
+        return HVAC_ACTIONS.get(self.coordinator.data["values"].get("state"))
+
+    @property
     def hvac_modes(self) -> list[HVACMode]:
         """Liste des modes HVAC disponibles selon les capacités de la PAC."""
         modes = [HVACMode.OFF]
@@ -176,18 +207,34 @@ class VivrecoClimate(SceneMixin, VivrecoBaseEntity, ClimateEntity):
     # ---------- Actions ----------
 
     async def async_set_temperature(self, **kwargs):
-        """Définit une nouvelle température de consigne pour le preset actif."""
-        value = kwargs.get("temperature")
+        """Définit une nouvelle température de consigne pour le preset actif.
+
+        Avec hvac_mode, la consigne et le mode partent dans la même commande.
+        """
+        value = kwargs.get(ATTR_TEMPERATURE)
         if value is None:
             return
 
+        hvac_mode = kwargs.get(ATTR_HVAC_MODE)
+        if hvac_mode is not None and hvac_mode not in self.hvac_modes:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="hvac_mode_not_supported"
+            )
+        mode_values = self._hvac_mode_values(hvac_mode)
+
         scene = self._take_scene(STEP_TEMPERATURE)
         scene_preset = scene.targets[self.entity_id].preset_mode if scene else None
-        preset = scene_preset or self.preset_mode
+        preset = (
+            scene_preset or mode_values.get("mode_zone_p/ambiance") or self.preset_mode
+        )
         key = CHAUFFAGE_SETPOINTS.get(preset, {}).get("key")
         if key is None:
             if scene_preset:
                 # Mode « auto » de la scène : il n'a pas de consigne à rétablir
+                return
+            if hvac_mode == HVACMode.OFF:
+                # Pas de consigne en « auto », mais l'arrêt reste demandé
+                await self._send_command(mode_values)
                 return
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -196,36 +243,47 @@ class VivrecoClimate(SceneMixin, VivrecoBaseEntity, ClimateEntity):
 
         _LOGGER.debug("Mise à jour consigne %s -> %s°C", preset, value)
 
-        await self._send_command({key: value})
+        await self._send_command({**mode_values, key: value})
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Change le mode HVAC (chauffage / rafraîchissement / arrêt)."""
-        values = {}
+        await self._send_command(self._hvac_mode_values(hvac_mode))
 
+    async def async_turn_on(self) -> None:
+        """Rallume la PAC dans son dernier mode, ou le premier disponible.
+
+        Sans cela, Home Assistant choisirait toujours le chauffage, même en été.
+        """
+        if self.hvac_mode == HVACMode.OFF:
+            await self.async_set_hvac_mode(
+                self._last_active_mode
+                or next(mode for mode in self.hvac_modes if mode != HVACMode.OFF)
+            )
+
+    def _hvac_mode_values(self, hvac_mode: HVACMode | None) -> dict[str, Any]:
+        """Réglages à envoyer pour un mode, limités à ceux que la PAC expose."""
         if hvac_mode == HVACMode.OFF:
             values = {
                 "auth_p/etat_glob/aut_ch": False,
                 "auth_p/etat_glob/aut_raf": False,
             }
-
         elif hvac_mode == HVACMode.HEAT:
-            values["auth_p/etat_glob/aut_ch"] = True
-            values["auth_p/etat_glob/aut_raf"] = False
-
-            # On conserve le preset courant, ou "normal" par défaut
-            values["mode_zone_p/ambiance"] = self.preset_mode or "normal"
-
+            values = {
+                "auth_p/etat_glob/aut_ch": True,
+                "auth_p/etat_glob/aut_raf": False,
+                # On conserve le preset courant
+                "mode_zone_p/ambiance": self.preset_mode,
+            }
         elif hvac_mode == HVACMode.COOL:
-            values["auth_p/etat_glob/aut_ch"] = False
-            values["auth_p/etat_glob/aut_raf"] = True
-
-            # en mode rafraîchissement, on force "normal"
-            values["mode_zone_p/ambiance"] = "normal"
-
+            values = {
+                "auth_p/etat_glob/aut_ch": False,
+                "auth_p/etat_glob/aut_raf": True,
+                # Seul mode possible en rafraîchissement
+                "mode_zone_p/ambiance": "normal",
+            }
         else:
-            return
-
-        await self._send_command(values)
+            values = {}
+        return self._known_values(values)
 
 
 class VivrecoZoneClimate(SceneMixin, VivrecoZoneEntity, ClimateEntity):

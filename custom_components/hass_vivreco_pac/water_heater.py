@@ -6,7 +6,6 @@ from homeassistant.components.water_heater import (
     WaterHeaterEntity,
     WaterHeaterEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_TEMPERATURE,
     STATE_OFF,
@@ -16,16 +15,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
 from .const import DOMAIN, ECS_SETPOINTS, MODE_AMBIANCE_ECS
+from .coordinator import VivrecoConfigEntry
 from .entity import VivrecoBaseEntity
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+    hass: HomeAssistant, entry: VivrecoConfigEntry, async_add_entities
 ):
     """Set up the Vivreco PAC water heater entity."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     config = coordinator.data.get("config", {})
 
     # Si la PAC ne supporte pas ECS, ne pas créer l'entité

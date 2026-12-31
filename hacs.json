@@ -1,5 +1,6 @@
 {
   "name": "Vivreco PAC",
   "content_in_root": false,
-  "country": ["FR"]
+  "country": ["FR"],
+  "homeassistant": "2026.2.0"
 }

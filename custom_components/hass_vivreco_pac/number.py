@@ -3,7 +3,6 @@
 import logging
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
@@ -17,6 +16,7 @@ from .const import (
     ZONE_MIN_TEMP,
     ZONE_SETPOINT_MODES,
 )
+from .coordinator import VivrecoConfigEntry
 from .entity import VivrecoBaseEntity
 from .zone import VivrecoZoneEntity, async_add_zone_entities, zone_setpoint_key
 
@@ -25,11 +25,11 @@ _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: VivrecoConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ):
     """Set up Vivreco PAC number entities based on config entry."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     config = coordinator.data.get("config", {})
 
     numbers = []
@@ -83,11 +83,6 @@ class VivrecoEcsConsignesNumber(VivrecoBaseEntity, NumberEntity):
     def native_value(self):
         """Current ECS temperature for this mode."""
         return self.coordinator.data.get("settings", {}).get(self._key)
-
-    @property
-    def available(self) -> bool:
-        """La consigne ECS est toujours disponible."""
-        return True
 
     async def async_set_native_value(self, value: float) -> None:
         """Send new ECS temperature to API."""

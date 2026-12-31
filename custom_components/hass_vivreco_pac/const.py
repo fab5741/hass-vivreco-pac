@@ -4,6 +4,9 @@ from homeassistant.const import Platform
 
 DOMAIN = "hass_vivreco_pac"
 
+# PAC choisie à la configuration, si le compte en a plusieurs
+CONF_HP_ID = "hp_id"
+
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.CLIMATE,
@@ -36,6 +39,9 @@ HEATPUMP_STATUS = {
     3: "blocking_alarm",
 }
 
+# États de la PAC (values.state du dashboard)
+HEATPUMP_STATES = ("bt", "degi", "raf", "ecs", "arret")
+
 # Mode de fonctionnement de la PAC
 MODE = {
     "auth_p/etat_glob/aut_app_elec": "mode_appoint_elec",
@@ -54,17 +60,6 @@ SOURCE = {
 
 # Résistances électriques remontées par l'API since1h
 RESISTANCE_KEYS = ("res_ch", "res_ecs")
-
-MODE_ICON_MAPPING = {
-    "mode_appoint_elec": "mdi:flash",
-    "mode_ch": "mdi:fire",
-    "mode_ecs": "mdi:shower",
-    "mode_raf": "mdi:snowflake",
-    "source_bt_pac": "mdi:heat-pump",
-    "source_bt_res": "mdi:flash",
-    "source_ecs_pac": "mdi:heat-pump",
-    "source_ecs_res": "mdi:flash",
-}
 
 SENSORS = {
     "t_ecs": {

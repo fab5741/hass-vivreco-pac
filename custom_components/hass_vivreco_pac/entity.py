@@ -51,6 +51,15 @@ class VivrecoBaseEntity(CoordinatorEntity):
             hw_version=active_icons or "Aucune option active",
         )
 
+    def _known_values(self, values: dict[str, Any]) -> dict[str, Any]:
+        """Retire les réglages que la PAC n'expose pas.
+
+        Une clé inconnue, comme aut_raf sans rafraîchissement, peut faire refuser
+        toute la commande (cf. issue #13).
+        """
+        settings = self.coordinator.data.get("settings", {})
+        return {key: value for key, value in values.items() if key in settings}
+
     async def _send_command(self, values: dict[str, Any]) -> None:
         """Envoie des réglages à la PAC, puis relit les données.
 
@@ -67,4 +76,4 @@ class VivrecoBaseEntity(CoordinatorEntity):
             group="customer_settings", values=values
         )
         self.coordinator.apply_accepted(values)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_refresh_after_command()
