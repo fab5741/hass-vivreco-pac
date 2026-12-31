@@ -5,7 +5,7 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.5.0] - 2026-12-31
 
 ### Ajouté
 - Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat avec marche/arrêt, température mesurée, consigne en cours, consignes Normal et Réduit. Le sélecteur de mode, en double avec le thermostat, est désactivé par défaut. (#26)
