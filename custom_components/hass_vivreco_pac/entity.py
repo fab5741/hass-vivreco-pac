@@ -1,5 +1,7 @@
 """Base Vivreco entity."""
 
+from typing import Any
+
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -48,3 +50,21 @@ class VivrecoBaseEntity(CoordinatorEntity):
             serial_number=self.coordinator.api.hp_id,
             hw_version=active_icons or "Aucune option active",
         )
+
+    async def _send_command(self, values: dict[str, Any]) -> None:
+        """Envoie des réglages à la PAC, puis relit les données.
+
+        Les valeurs acceptées sont appliquées tout de suite : la relecture peut
+        être différée de plusieurs secondes, et la commande suivante (changer de
+        mode puis de consigne) se baserait sur l'ancien mode.
+
+        Args:
+            values: Réglages à modifier. Rien n'est envoyé si c'est vide.
+        """
+        if not values:
+            return
+        await self.coordinator.api.send_command(
+            group="customer_settings", values=values
+        )
+        self.coordinator.apply_accepted(values)
+        await self.coordinator.async_request_refresh()

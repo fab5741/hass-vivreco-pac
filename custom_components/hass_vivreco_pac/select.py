@@ -8,8 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE
+from .const import DOMAIN, MODE_AMBIANCE_ECS, MODE_AMBIANCE_ZONE_PRINCIPALE, ZONE_MODES
 from .entity import VivrecoBaseEntity
+from .zone import VivrecoZoneEntity, async_add_zone_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +35,12 @@ async def async_setup_entry(
         selects.append(VivrecoModeEcsSelect(coordinator))
 
     async_add_entities(selects)
+    async_add_zone_entities(
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda zone: [VivrecoZoneModeSelect(coordinator, zone)],
+    )
 
 
 class VivrecoModeZoneSelect(VivrecoBaseEntity, SelectEntity):
@@ -76,10 +83,7 @@ class VivrecoModeZoneSelect(VivrecoBaseEntity, SelectEntity):
             _LOGGER.warning("Option invalide: %s", option)
             return
 
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"mode_zone_p/ambiance": option}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"mode_zone_p/ambiance": option})
 
 
 class VivrecoModeEcsSelect(VivrecoBaseEntity, SelectEntity):
@@ -114,7 +118,35 @@ class VivrecoModeEcsSelect(VivrecoBaseEntity, SelectEntity):
             _LOGGER.warning("Option ECS invalide: %s", option)
             return
 
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"mode_ecs/ambiance_ecs": option}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"mode_ecs/ambiance_ecs": option})
+
+
+class VivrecoZoneModeSelect(VivrecoZoneEntity, SelectEntity):
+    """Mode d'une zone secondaire.
+
+    Désactivé par défaut : le thermostat de la zone propose déjà ces modes.
+    """
+
+    _attr_translation_key = "mode_zone"
+    _attr_options = list(ZONE_MODES)
+    _attr_entity_registry_enabled_default = False
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, zone: str) -> None:
+        """Initialise le sélecteur."""
+        super().__init__(coordinator, zone)
+        self._attr_unique_id = f"{DOMAIN}_mode_zone_{zone}"
+
+    @property
+    def current_option(self) -> str | None:
+        """Mode actif, ou None si la zone est arrêtée."""
+        return self._zone_mode if self._is_on else None
+
+    @property
+    def available(self) -> bool:
+        """Disponible en chauffage : ailleurs, il n'y a pas de mode à choisir."""
+        return super().available and self._circuit == "ch"
+
+    async def async_select_option(self, option: str) -> None:
+        """Change le mode de la zone, et l'allume si elle est arrêtée."""
+        await self._start(option)

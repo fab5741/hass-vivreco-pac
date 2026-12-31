@@ -41,6 +41,18 @@
         "climate": {
             "climatisation": {
                 "name": "Climatisation"
+            },
+            "zone": {
+                "name": "Zone {zone}",
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "automatique": "Automatique",
+                            "normal": "Normal",
+                            "reduit": "Réduit"
+                        }
+                    }
+                }
             }
         },
         "number": {
@@ -64,6 +76,12 @@
             },
             "chauffage_consigne_reduit": {
                 "name": "Chauffage Consigne Réduit"
+            },
+            "zone_consigne_normal": {
+                "name": "Zone {zone} Consigne Normal"
+            },
+            "zone_consigne_reduit": {
+                "name": "Zone {zone} Consigne Réduit"
             }
         },
         "select": {
@@ -84,6 +102,14 @@
                     "reduit": "Réduit",
                     "normal": "Normal",
                     "auto": "Automatique"
+                }
+            },
+            "mode_zone": {
+                "name": "Mode zone {zone}",
+                "state": {
+                    "automatique": "Automatique",
+                    "normal": "Normal",
+                    "reduit": "Réduit"
                 }
             }
         },
@@ -291,6 +317,12 @@
                     "non_blocking_alarm": "Alarme non-bloquante",
                     "blocking_alarm": "Alarme bloquante"
                 }
+            },
+            "zone_temperature": {
+                "name": "Température zone {zone}"
+            },
+            "zone_target": {
+                "name": "Consigne zone {zone}"
             }
         },
         "water_heater": {
@@ -309,6 +341,15 @@
     "exceptions": {
         "ecs_auto_setpoint_read_only": {
             "message": "En mode automatique, la PAC choisit la consigne ECS selon son programme. Modifiez la consigne du mode voulu (hors-gel, réduit ou normal), ou changez de mode."
+        },
+        "auto_setpoint_read_only": {
+            "message": "En mode automatique, la PAC choisit la consigne selon son programme. Modifiez la consigne du mode voulu, ou changez de mode."
+        },
+        "zone_setpoint_read_only": {
+            "message": "Cette zone est arrêtée ou en mode automatique : sa consigne n'est pas modifiable ici. Choisissez d'abord le mode normal ou réduit, ou modifiez la consigne du mode voulu."
+        },
+        "zone_not_supplied": {
+            "message": "La PAC est arrêtée, ou cette zone n'a pas de rafraîchissement : elle ne peut pas être allumée. Choisissez d'abord le chauffage sur le thermostat principal."
         }
     }
 }

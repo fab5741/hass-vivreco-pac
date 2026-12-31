@@ -5,6 +5,19 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+- Zones de chauffage secondaires (« Zone 1 », etc.), détectées automatiquement : thermostat avec marche/arrêt, température mesurée, consigne en cours, consignes Normal et Réduit. Le sélecteur de mode, en double avec le thermostat, est désactivé par défaut. (#26)
+
+### Modifié
+- Thermostat principal : le mode « auto » peut être choisi, comme dans le sélecteur de mode. Y changer la consigne affiche maintenant une erreur, au lieu d'être ignoré : la PAC la choisit selon son programme
+
+### Corrigé
+- Scènes Home Assistant : la consigne d'un thermostat est rétablie dans le mode de la scène. Auparavant, celle du mode alors actif était modifiée, et une scène enregistrée en mode « auto » échouait
+- Changer de mode puis de consigne en quelques secondes, dans un script par exemple, ne modifie plus la consigne de l'ancien mode (thermostat et chauffe-eau)
+- PAC à plusieurs zones : allumer un interrupteur (chauffage, ECS, source d'énergie…) relit d'abord les réglages. Auparavant, d'anciennes valeurs étaient renvoyées, ce qui pouvait annuler un changement récent
+
 ## [2.4.0] - 2026-12-22
 
 ### Modifié

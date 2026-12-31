@@ -129,10 +129,7 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
         _LOGGER.debug(
             "Changement consigne ECS %s → %.1f °C", self._ecs_mode, temperature
         )
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={self._setpoint["key"]: temperature}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({self._setpoint["key"]: temperature})
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
         """Change le mode ECS (hg, reduit, normal, auto)."""
@@ -142,22 +139,12 @@ class VivrecoWaterHeater(VivrecoBaseEntity, WaterHeaterEntity):
 
         # Le mode seul suffit : les consignes de chaque mode restent inchangées
         _LOGGER.debug("Changement mode ECS → %s", operation_mode)
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={"mode_ecs/ambiance_ecs": operation_mode},
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"mode_ecs/ambiance_ecs": operation_mode})
 
     async def async_turn_on(self, **kwargs) -> None:
         """Active l'ECS."""
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"auth_p/etat_glob/aut_ecs": True}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"auth_p/etat_glob/aut_ecs": True})
 
     async def async_turn_off(self, **kwargs) -> None:
         """Désactive l'ECS."""
-        await self.coordinator.api.send_command(
-            group="customer_settings", values={"auth_p/etat_glob/aut_ecs": False}
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({"auth_p/etat_glob/aut_ecs": False})

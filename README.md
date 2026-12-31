@@ -34,6 +34,7 @@ Les valeurs par période (jour, semaine, mois, année) sont disponibles en attri
 
 ### Contrôles
 - ⚙️ Entité **Climate** pour chauffage/rafraîchissement
+- 🏘️ **Zones secondaires** : un thermostat par zone (marche/arrêt, modes automatique, normal et réduit), avec ses capteurs et ses consignes. Dans un script, choisissez le mode **avant** la consigne : elle s'applique au mode actif
 - 🚿 Entité **Water Heater** pour ballon ECS
 - 🔘 **Switches** pour activer/désactiver modes (ch, raf, ecs, appoint électrique)
 - 🔌 **Sources d'énergie** : choisir, pour le chauffage et pour l'ECS, la PAC et/ou l'appoint électrique (les deux peuvent être actifs, comme sur Vivreco WebControl)

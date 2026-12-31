@@ -2,15 +2,23 @@
 
 import logging
 
-from homeassistant.components.number import NumberDeviceClass, NumberEntity
+from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CHAUFFAGE_SETPOINTS, DOMAIN, ECS_SETPOINTS
+from .const import (
+    CHAUFFAGE_SETPOINTS,
+    DOMAIN,
+    ECS_SETPOINTS,
+    ZONE_MAX_TEMP,
+    ZONE_MIN_TEMP,
+    ZONE_SETPOINT_MODES,
+)
 from .entity import VivrecoBaseEntity
+from .zone import VivrecoZoneEntity, async_add_zone_entities, zone_setpoint_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +47,16 @@ async def async_setup_entry(
         )
 
     async_add_entities(numbers)
+    async_add_zone_entities(
+        entry,
+        coordinator,
+        async_add_entities,
+        lambda zone: [
+            VivrecoZoneSetpointNumber(coordinator, zone, mode)
+            for mode in ZONE_SETPOINT_MODES
+            if zone_setpoint_key(zone, mode) in coordinator.data["settings"]
+        ],
+    )
 
 
 class VivrecoEcsConsignesNumber(VivrecoBaseEntity, NumberEntity):
@@ -74,11 +92,7 @@ class VivrecoEcsConsignesNumber(VivrecoBaseEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Send new ECS temperature to API."""
         _LOGGER.debug("Setting %s temperature to %s", self._mode, value)
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={self._key: value},
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({self._key: value})
 
 
 class VivrecoChauffageConsignesNumber(VivrecoBaseEntity, NumberEntity):
@@ -108,8 +122,32 @@ class VivrecoChauffageConsignesNumber(VivrecoBaseEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Send new chauffage temperature to API."""
         _LOGGER.debug("Setting chauffage %s temperature to %s", self._mode, value)
-        await self.coordinator.api.send_command(
-            group="customer_settings",
-            values={self._key: value},
-        )
-        await self.coordinator.async_request_refresh()
+        await self._send_command({self._key: value})
+
+
+class VivrecoZoneSetpointNumber(VivrecoZoneEntity, NumberEntity):
+    """Consigne d'un mode d'une zone secondaire."""
+
+    _attr_native_min_value = ZONE_MIN_TEMP
+    _attr_native_max_value = ZONE_MAX_TEMP
+    _attr_native_step = 0.1
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_device_class = NumberDeviceClass.TEMPERATURE
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, zone: str, mode: str) -> None:
+        """Initialise la consigne."""
+        super().__init__(coordinator, zone)
+        self._key = zone_setpoint_key(zone, mode)
+        self._attr_unique_id = f"{DOMAIN}_{zone}_consigne_{mode}"
+        self._attr_translation_key = f"zone_consigne_{mode}"
+
+    @property
+    def native_value(self) -> float | None:
+        """Consigne actuelle."""
+        return self._settings.get(self._key)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Change la consigne."""
+        await self._send_command({self._key: value})
